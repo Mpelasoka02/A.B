@@ -146,6 +146,24 @@ button{ font:inherit; }
   font-size:13px; color:#7a7a85;
 }
 
+
+/* Add-to-cart notice */
+.cart-toast-wrap{
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+  z-index: 2100; width: min(560px, calc(100vw - 24px)); pointer-events: none;
+}
+.cart-toast{
+  pointer-events: auto;
+  display:flex; align-items:center; gap:10px; padding: 12px 14px;
+  background:#1f1a1d; color:#fff; border-radius: 14px; box-shadow: 0 14px 30px rgba(0,0,0,.22);
+  font-size: 14px; line-height: 1.4;
+}
+.cart-toast-dot{ width:8px; height:8px; border-radius:999px; background:#4ade80; flex:none; box-shadow:0 0 0 4px rgba(74,222,128,.15); }
+.cart-toast span:nth-child(2){ flex:1; min-width:0; }
+.cart-toast-link{
+  border:0; background:transparent; color:#ffb3cf; font:inherit; font-weight:700; cursor:pointer; padding:4px 0; white-space:nowrap;
+}
+.cart-toast-link:hover{ color:#fff; text-decoration:underline; }
 /* Drawer / cart */
 .drawer, .modal-wrap{
   position:fixed; inset:0; z-index:2000; display:flex;

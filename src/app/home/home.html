@@ -113,6 +113,17 @@
   </div>
 </footer>
 
+<!-- CART NOTICE -->
+@if (cartNotice()) {
+  <div class="cart-toast-wrap" aria-live="polite" aria-atomic="true">
+    <div class="cart-toast">
+      <span class="cart-toast-dot" aria-hidden="true"></span>
+      <span>{{ cartNotice() }}</span>
+      <button type="button" class="cart-toast-link" (click)="openCart()">View cart</button>
+    </div>
+  </div>
+}
+
 <!-- CART DRAWER -->
 @if (cartOpen()) {
   <div class="drawer" role="dialog" aria-modal="true" aria-label="Your cart">

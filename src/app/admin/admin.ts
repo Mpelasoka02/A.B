@@ -293,9 +293,38 @@ export class Admin implements OnInit {
     this.productSuccess.set('');
     if (!file) { this.productForm.image = ''; return; }
     if (!file.type.startsWith('image/')) { this.productError.set('Please select an image file.'); input.value = ''; return; }
-    if (file.size > 2 * 1024 * 1024) { this.productError.set('Image is too large. Use an image under 2MB.'); input.value = ''; return; }
+    if (file.size > 8 * 1024 * 1024) { this.productError.set('Image is too large. Use an image under 8MB.'); input.value = ''; return; }
+
     const reader = new FileReader();
-    reader.onload = () => { this.productForm.image = String(reader.result || ''); };
+    reader.onload = () => {
+      const src = String(reader.result || '');
+      const img = new Image();
+      img.onload = () => {
+        const max = 900;
+        let { width, height } = img;
+        if (width > max || height > max) {
+          const scale = Math.min(max / width, max / height);
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { this.productForm.image = src; return; }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        let dataUrl = canvas.toDataURL('image/jpeg', 0.76);
+        if (dataUrl.length > 450000) dataUrl = canvas.toDataURL('image/jpeg', 0.66);
+        if (dataUrl.length > 450000) dataUrl = canvas.toDataURL('image/jpeg', 0.56);
+        if (dataUrl.length > 450000) dataUrl = canvas.toDataURL('image/jpeg', 0.46);
+        this.productForm.image = dataUrl;
+      };
+      img.onerror = () => { this.productError.set('Could not read the selected image.'); };
+      img.src = src;
+    };
     reader.onerror = () => { this.productError.set('Could not read the selected image.'); };
     reader.readAsDataURL(file);
   }

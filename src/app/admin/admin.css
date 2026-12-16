@@ -242,6 +242,8 @@
   .order-item { grid-template-columns: 56px minmax(0,1fr); }
   .order-item-total { grid-column: 2; }
   .order-group-total, .order-total { text-align: left; margin-left: 0; }
+  .admin-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .admin-tab { white-space: nowrap; }
 }
 @media (max-width: 420px) {
   .collection-grid { grid-template-columns: 1fr; }
