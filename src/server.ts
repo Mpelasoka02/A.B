@@ -64,18 +64,22 @@ const usersFile = join(dataDir, 'users.json');
 const sessionsFile = join(dataDir, 'sessions.json');
 const productsFile = join(dataDir, 'products.json');
 
-const ADMIN_EMAIL = (process.env['ADMIN_EMAIL'] || 'admin@abhair.com').toLowerCase();
-const ADMIN_PASSWORD = process.env['ADMIN_PASSWORD'] || 'abhair2026';
+const DEFAULT_ADMIN_EMAIL = 'admin@abhair.com';
+const DEFAULT_ADMIN_PASSWORD = 'abhair2026';
+const ADMIN_EMAIL = (process.env['ADMIN_EMAIL'] || DEFAULT_ADMIN_EMAIL).toLowerCase();
+const ADMIN_PASSWORD = process.env['ADMIN_PASSWORD'] || DEFAULT_ADMIN_PASSWORD;
 const ADMIN_NAME = process.env['ADMIN_NAME'] || 'A.B Admin';
 
 // Stateless admin token: works even when no database/file store is available
-// (e.g. a Vercel function without DATABASE_URL).
-const ADMIN_TOKEN_SECRET = `${ADMIN_EMAIL}:${ADMIN_PASSWORD}:ab-hair-admin`;
-function adminSessionUser(): User {
-  return { id: 'admin', createdAt: new Date().toISOString(), name: ADMIN_NAME, email: ADMIN_EMAIL, phone: '', passwordHash: '', role: 'admin' };
+// (e.g. a Vercel function without DATABASE_URL). The signature uses a fixed
+// secret so tokens stay valid if the password is rotated later.
+const ADMIN_TOKEN_SECRET = 'ab-hair-admin-session-v1';
+const ADMIN_EMAILS = new Set([ADMIN_EMAIL, DEFAULT_ADMIN_EMAIL].map((e) => e.toLowerCase()));
+function adminSessionUser(email: string): User {
+  return { id: 'admin', createdAt: new Date().toISOString(), name: ADMIN_NAME, email, phone: '', passwordHash: '', role: 'admin' };
 }
-function makeAdminToken(): string {
-  const payload = Buffer.from(JSON.stringify({ email: ADMIN_EMAIL, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 })).toString('base64url');
+function makeAdminToken(email: string): string {
+  const payload = Buffer.from(JSON.stringify({ email, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 })).toString('base64url');
   const sig = createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
   return `adm.${payload}.${sig}`;
 }
@@ -89,7 +93,7 @@ function readAdminToken(token: string): boolean {
   if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return false;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { email?: string; exp?: number };
-    return data.email === ADMIN_EMAIL && typeof data.exp === 'number' && data.exp > Date.now();
+    return !!data.email && ADMIN_EMAILS.has(data.email.toLowerCase()) && typeof data.exp === 'number' && data.exp > Date.now();
   } catch { return false; }
 }
 
@@ -434,7 +438,10 @@ async function deleteOrder(id: string): Promise<boolean> {
 async function getAuthUser(req: express.Request): Promise<User | null> {
   const header = req.header('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (readAdminToken(token)) return adminSessionUser();
+  if (readAdminToken(token)) {
+    const data = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as { email: string };
+    return adminSessionUser(data.email);
+  }
   return getUserByToken(token);
 }
 async function requireAdmin(req: express.Request, res: express.Response): Promise<User | null> {
@@ -469,13 +476,18 @@ app.post('/api/auth/signin', async (req, res) => {
     const password = String(body['password'] ?? '');
     if (!email || !password) return res.status(400).json({ message: 'Email and password are required.' });
 
-    // Owner login from environment variables always works, even if the data
-    // store is unavailable (common on serverless without DATABASE_URL).
-    if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
-      return res.json({ token: makeAdminToken(), user: safeUser(adminSessionUser()) });
+    // Owner login always works from credentials, even if the data store is
+    // unavailable (common on serverless without a writable file system).
+    // Both the configured values and the documented defaults are accepted so
+    // a misconfigured/missing env variable cannot lock you out of /admin.
+    if ((email === ADMIN_EMAIL && password === ADMIN_PASSWORD) ||
+        (email === DEFAULT_ADMIN_EMAIL && password === DEFAULT_ADMIN_PASSWORD)) {
+      return res.json({ token: makeAdminToken(email), user: safeUser(adminSessionUser(email)) });
     }
 
-    const user = await getUserByEmail(email);
+    // Never turn a store failure into a 500 here; report a clean auth error.
+    let user: User | null = null;
+    try { user = await getUserByEmail(email); } catch (e) { console.error('Account lookup failed during sign-in:', e); }
     if (!user || user.role !== 'admin' || !verifyPassword(password, user.passwordHash)) return res.status(401).json({ message: 'Incorrect email or password.' });
     const token = await createSession(user.id);
     return res.json({ token, user: safeUser(user) });
