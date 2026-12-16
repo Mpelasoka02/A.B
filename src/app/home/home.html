@@ -74,9 +74,14 @@
               <div class="pcat">{{ product.category }}</div>
               <div class="pname" [title]="product.name">{{ product.name }}</div>
               <div class="pprice"><span class="cur">TSh</span>{{ displayPrice(product.price) }}</div>
-              <button class="btn-add" type="button" (click)="addToCart(product)">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 8V6a6 6 0 1 1 12 0v2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3 8h18l-1 13H4L3 8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
-                <span>Add to Cart</span>
+              <button class="btn-add" type="button" (click)="addToCart(product)" [class.added]="justAddedId() === product.id">
+                @if (justAddedId() === product.id) {
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  <span>Added to cart</span>
+                } @else {
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 8V6a6 6 0 1 1 12 0v2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3 8h18l-1 13H4L3 8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+                  <span>Add to Cart</span>
+                }
               </button>
             </div>
           </article>

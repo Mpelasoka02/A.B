@@ -83,7 +83,7 @@ export class Admin implements OnInit {
   protected readonly productSaving = signal(false);
   protected readonly productError = signal('');
   protected readonly productSuccess = signal('');
-  protected readonly showProductForm = signal(true);
+  protected readonly showProductForm = signal(false);
   protected productForm = {
     name: '',
     category: 'Hair',
@@ -364,6 +364,14 @@ export class Admin implements OnInit {
     this.productError.set('');
     this.productSuccess.set('');
     this.showProductForm.set(true);
+  }
+
+  protected toggleProductForm(): void {
+    if (this.showProductForm()) {
+      this.showProductForm.set(false);
+    } else {
+      this.openProductForm();
+    }
   }
 
   protected deleteProduct(product: Product): void {

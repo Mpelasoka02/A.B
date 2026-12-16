@@ -52,7 +52,9 @@ export class Home implements OnInit {
   protected readonly orderSuccess = signal<{ orderId: string; name: string; product: string } | null>(null);
   protected readonly orderError = signal('');
   protected readonly cartNotice = signal('');
+  protected readonly justAddedId = signal<string | null>(null);
   private cartNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  private justAddedTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly paymentMethod = signal<'mobile' | 'cash'>('mobile');
 
@@ -144,6 +146,11 @@ export class Home implements OnInit {
     }
     this.persistCart();
     this.showCartNotice(`${product.name} added to cart`);
+    this.justAddedId.set(product.id);
+    if (this.justAddedTimer) clearTimeout(this.justAddedTimer);
+    if (this.isBrowser) {
+      this.justAddedTimer = setTimeout(() => this.justAddedId.set(null), 1600);
+    }
     // Keep shopping flow smooth: don't force-open cart so customer can add more items.
   }
 
@@ -151,7 +158,7 @@ export class Home implements OnInit {
     this.cartNotice.set(message);
     if (this.cartNoticeTimer) clearTimeout(this.cartNoticeTimer);
     if (this.isBrowser) {
-      this.cartNoticeTimer = setTimeout(() => this.cartNotice.set(''), 1800);
+      this.cartNoticeTimer = setTimeout(() => this.cartNotice.set(''), 2600);
     }
   }
 

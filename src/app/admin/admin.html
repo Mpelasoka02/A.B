@@ -290,9 +290,9 @@
                   <h2 class="admin-card-title">Add product</h2>
                   <p class="admin-card-sub">Add a new item to the shop collection.</p>
                 </div>
-                @if (!showProductForm()) {
-                  <button class="admin-btn admin-btn-primary admin-btn-sm" type="button" (click)="openProductForm()">Add another product</button>
-                }
+                <button class="admin-btn admin-btn-primary admin-btn-sm" type="button" (click)="toggleProductForm()">
+                  {{ showProductForm() ? 'Close' : 'Add collection' }}
+                </button>
               </div>
 
               @if (productSuccess()) { <p class="admin-success" role="status">{{ productSuccess() }}</p> }
@@ -342,8 +342,8 @@
                 </form>
               } @else {
                 <div class="upload-collapsed">
-                  <p class="admin-muted">Product upload is hidden after a successful upload.</p>
-                  <button class="admin-btn admin-btn-primary" type="button" (click)="openProductForm()">Add another product</button>
+                  <p class="admin-muted">Click “Add collection” when you want to add a product.</p>
+                  <button class="admin-btn admin-btn-primary" type="button" (click)="openProductForm()">Add collection</button>
                 </div>
               }
             </section>

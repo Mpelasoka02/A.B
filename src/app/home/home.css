@@ -120,6 +120,7 @@ button{ font:inherit; }
   min-height:42px; -webkit-tap-highlight-color: transparent;
 }
 .btn-add:hover{ background:#FF5A95; color:#fff; transform:translateY(-2px); }
+.btn-add.added{ background:#16a34a; color:#fff; box-shadow:0 6px 16px rgba(22,163,74,.28); }
 
 .empty-shop{ text-align:center; padding:70px 20px; color:#8a8a95; }
 .empty-icon{ color:#ececf1; margin-bottom:12px; display:flex; justify-content:center; }
@@ -149,21 +150,25 @@ button{ font:inherit; }
 
 /* Add-to-cart notice */
 .cart-toast-wrap{
-  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
-  z-index: 2100; width: min(560px, calc(100vw - 24px)); pointer-events: none;
+  position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+  z-index: 2200; width: min(560px, calc(100vw - 24px)); pointer-events: none;
 }
 .cart-toast{
   pointer-events: auto;
-  display:flex; align-items:center; gap:10px; padding: 12px 14px;
-  background:#1f1a1d; color:#fff; border-radius: 14px; box-shadow: 0 14px 30px rgba(0,0,0,.22);
-  font-size: 14px; line-height: 1.4;
+  display:flex; align-items:center; gap:10px; padding: 14px 16px;
+  background:#111; color:#fff; border-radius: 14px; box-shadow: 0 16px 34px rgba(0,0,0,.28);
+  font-size: 14px; line-height: 1.4; border: 1px solid rgba(255,255,255,.08);
 }
-.cart-toast-dot{ width:8px; height:8px; border-radius:999px; background:#4ade80; flex:none; box-shadow:0 0 0 4px rgba(74,222,128,.15); }
-.cart-toast span:nth-child(2){ flex:1; min-width:0; }
+.cart-toast-dot{ width:10px; height:10px; border-radius:999px; background:#22c55e; flex:none; box-shadow:0 0 0 4px rgba(34,197,94,.18); }
+.cart-toast span:nth-child(2){ flex:1; min-width:0; font-weight:600; }
 .cart-toast-link{
-  border:0; background:transparent; color:#ffb3cf; font:inherit; font-weight:700; cursor:pointer; padding:4px 0; white-space:nowrap;
+  border:0; background:#FF5A95; color:#fff; font:inherit; font-size:12px; font-weight:700; cursor:pointer; padding:8px 10px; border-radius:10px; white-space:nowrap;
 }
-.cart-toast-link:hover{ color:#fff; text-decoration:underline; }
+.cart-toast-link:hover{ background:#e23c78; color:#fff; text-decoration:none; }
+@media (max-width: 720px){
+  .cart-toast-wrap{ top: 74px; width: calc(100vw - 20px); }
+  .cart-toast{ padding: 12px 12px; font-size: 13px; }
+}
 /* Drawer / cart */
 .drawer, .modal-wrap{
   position:fixed; inset:0; z-index:2000; display:flex;
