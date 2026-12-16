@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { neon, NeonQueryFunction } from '@neondatabase/serverless';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 const app = express();
@@ -66,24 +67,76 @@ const ADMIN_EMAIL = (process.env['ADMIN_EMAIL'] || 'admin@abhair.com').toLowerCa
 const ADMIN_PASSWORD = process.env['ADMIN_PASSWORD'] || 'abhair2026';
 const ADMIN_NAME = process.env['ADMIN_NAME'] || 'A.B Admin';
 
+const DATABASE_URL = process.env['DATABASE_URL'] || process.env['POSTGRES_URL'] || process.env['NEON_DATABASE_URL'] || '';
+const useNeon = !!DATABASE_URL;
+const sql: NeonQueryFunction<false, false> | null = useNeon ? neon(DATABASE_URL) : null;
+
 const SUPABASE_URL = process.env['SUPABASE_URL'] || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env['SUPABASE_SERVICE_ROLE_KEY'] || '';
-const useSupabase = !!(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+const useSupabase = !useNeon && !!(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 const supabase: SupabaseClient | null = useSupabase
   ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
   : null;
 
 function logStore() {
-  console.log(useSupabase ? 'Using Supabase data store.' : 'Using local JSON data store (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to use Supabase).');
+  console.log(useNeon ? 'Using Neon/Postgres data store.' : useSupabase ? 'Using Supabase data store.' : 'Using local JSON data store (set DATABASE_URL for Neon/Postgres, or SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for Supabase).');
 }
 
 function ensureStore(): void {
-  if (useSupabase) return;
+  if (useNeon || useSupabase) return;
   if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
   if (!existsSync(ordersFile)) writeFileSync(ordersFile, '[]', 'utf8');
   if (!existsSync(usersFile)) writeFileSync(usersFile, '[]', 'utf8');
   if (!existsSync(sessionsFile)) writeFileSync(sessionsFile, '[]', 'utf8');
   if (!existsSync(productsFile)) writeFileSync(productsFile, JSON.stringify(defaultProducts(), null, 2), 'utf8');
+}
+
+async function ensureNeonSchema(): Promise<void> {
+  if (!useNeon || !sql) return;
+  await sql`create extension if not exists pgcrypto`;
+  await sql`create table if not exists users (
+    id uuid primary key default gen_random_uuid(),
+    created_at timestamptz not null default now(),
+    name text not null,
+    email text not null unique,
+    phone text not null default '',
+    password_hash text not null,
+    role text not null default 'customer'
+  )`;
+  await sql`create table if not exists sessions (
+    token text primary key,
+    user_id uuid not null references users(id) on delete cascade,
+    created_at timestamptz not null default now()
+  )`;
+  await sql`create table if not exists products (
+    id uuid primary key default gen_random_uuid(),
+    created_at timestamptz not null default now(),
+    name text not null,
+    category text not null default 'Hair',
+    price text not null default '',
+    image text not null default '',
+    description text not null default '',
+    note text not null default '',
+    featured boolean not null default true
+  )`;
+  await sql`create table if not exists orders (
+    id uuid primary key default gen_random_uuid(),
+    created_at timestamptz not null default now(),
+    status text not null default 'new',
+    customer_name text not null,
+    phone text not null,
+    email text not null default '',
+    delivery_method text not null default 'Pickup',
+    address text not null default '',
+    product text not null,
+    quantity integer not null default 1,
+    size_length text not null default '',
+    color text not null default '',
+    note text not null default '',
+    user_id uuid null references users(id) on delete set null
+  )`;
+  await sql`alter table orders add column if not exists size_length text not null default ''`;
+  await sql`alter table orders add column if not exists color text not null default ''`;
 }
 function readJsonFile<T>(file: string, fallback: T): T { try { return JSON.parse(readFileSync(file, 'utf8')) as T; } catch { return fallback; } }
 function writeJsonFile(file: string, value: unknown): void { writeFileSync(file, JSON.stringify(value, null, 2), 'utf8'); }
@@ -137,6 +190,10 @@ function writeProductsLocal(p: Product[]) { ensureStore(); writeJsonFile(product
 
 /* Data access */
 async function getUserByEmail(email: string): Promise<User | null> {
+  if (useNeon && sql) {
+    const rows = await sql`select * from users where lower(email)=lower(${email}) limit 1`;
+    return rows[0] ? mapUser(rows[0]) : null;
+  }
   if (useSupabase && supabase) {
     const { data } = await supabase.from('users').select('*').ilike('email', email).limit(1).maybeSingle();
     return data ? mapUser(data) : null;
@@ -144,6 +201,10 @@ async function getUserByEmail(email: string): Promise<User | null> {
   return readUsersLocal().find((u) => u.email.toLowerCase() === email.toLowerCase()) || null;
 }
 async function getUserById(id: string): Promise<User | null> {
+  if (useNeon && sql) {
+    const rows = await sql`select * from users where id=${id} limit 1`;
+    return rows[0] ? mapUser(rows[0]) : null;
+  }
   if (useSupabase && supabase) {
     const { data } = await supabase.from('users').select('*').eq('id', id).maybeSingle();
     return data ? mapUser(data) : null;
@@ -151,6 +212,10 @@ async function getUserById(id: string): Promise<User | null> {
   return readUsersLocal().find((u) => u.id === id) || null;
 }
 async function createUser(user: Omit<User, 'id' | 'createdAt'>): Promise<User> {
+  if (useNeon && sql) {
+    const rows = await sql`insert into users (name,email,phone,password_hash,role) values (${user.name},${user.email},${user.phone},${user.passwordHash},${user.role}) returning *`;
+    return mapUser(rows[0]);
+  }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('users').insert({ name: user.name, email: user.email, phone: user.phone, password_hash: user.passwordHash, role: user.role }).select('*').single();
     if (error) throw error;
@@ -171,6 +236,10 @@ async function ensureAdminSeed(): Promise<void> {
 }
 async function createSession(userId: string): Promise<string> {
   const token = randomUUID() + randomUUID();
+  if (useNeon && sql) {
+    await sql`insert into sessions (token, user_id) values (${token}, ${userId})`;
+    return token;
+  }
   if (useSupabase && supabase) {
     const { error } = await supabase.from('sessions').insert({ token, user_id: userId });
     if (error) throw error;
@@ -180,6 +249,11 @@ async function createSession(userId: string): Promise<string> {
 }
 async function getUserByToken(token: string): Promise<User | null> {
   if (!token) return null;
+  if (useNeon && sql) {
+    const rows = await sql`select user_id from sessions where token=${token} limit 1`;
+    if (!rows[0]) return null;
+    return getUserById(String((rows[0] as any).user_id));
+  }
   if (useSupabase && supabase) {
     const { data: session } = await supabase.from('sessions').select('*').eq('token', token).maybeSingle();
     if (!session) return null;
@@ -191,10 +265,15 @@ async function getUserByToken(token: string): Promise<User | null> {
 }
 async function deleteSession(token: string): Promise<void> {
   if (!token) return;
+  if (useNeon && sql) { await sql`delete from sessions where token=${token}`; return; }
   if (useSupabase && supabase) { await supabase.from('sessions').delete().eq('token', token); return; }
   writeSessionsLocal(readSessionsLocal().filter((s) => s.token !== token));
 }
 async function listProducts(): Promise<Product[]> {
+  if (useNeon && sql) {
+    const rows = await sql`select * from products order by created_at desc`;
+    return (rows as any[]).map(mapProduct);
+  }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('products').select('*').order('created_at', { ascending: false });
     if (error) throw error;
@@ -203,6 +282,10 @@ async function listProducts(): Promise<Product[]> {
   return readProductsLocal();
 }
 async function createProduct(input: Omit<Product, 'id' | 'createdAt'>): Promise<Product> {
+  if (useNeon && sql) {
+    const rows = await sql`insert into products (name,category,price,image,description,note,featured) values (${input.name},${input.category},${input.price},${input.image},${input.description},${input.note},${input.featured}) returning *`;
+    return mapProduct(rows[0]);
+  }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('products').insert({ name: input.name, category: input.category, price: input.price, image: input.image, description: input.description, note: input.note, featured: input.featured }).select('*').single();
     if (error) throw error;
@@ -212,6 +295,10 @@ async function createProduct(input: Omit<Product, 'id' | 'createdAt'>): Promise<
   const products = readProductsLocal(); products.unshift(product); writeProductsLocal(products); return product;
 }
 async function removeProduct(id: string): Promise<boolean> {
+  if (useNeon && sql) {
+    const rows = await sql`delete from products where id=${id} returning id`;
+    return (rows as any[]).length > 0;
+  }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('products').delete().eq('id', id).select('id');
     if (error) throw error;
@@ -220,6 +307,11 @@ async function removeProduct(id: string): Promise<boolean> {
   const products = readProductsLocal(); const next = products.filter((p) => p.id !== id); if (next.length === products.length) return false; writeProductsLocal(next); return true;
 }
 async function createOrder(input: Omit<Order, 'id' | 'createdAt' | 'status'>): Promise<Order> {
+  if (useNeon && sql) {
+    const rows = await sql`insert into orders (status,customer_name,phone,email,delivery_method,address,product,quantity,size_length,color,note,user_id)
+      values ('new',${input.customerName},${input.phone},${input.email},${input.deliveryMethod},${input.address},${input.product},${input.quantity},${input.sizeLength || ''},${input.color || ''},${input.note},${input.userId || null}) returning *`;
+    return mapOrder(rows[0]);
+  }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('orders').insert({ status: 'new', customer_name: input.customerName, phone: input.phone, email: input.email, delivery_method: input.deliveryMethod, address: input.address, product: input.product, quantity: input.quantity, size_length: input.sizeLength || '', color: input.color || '', note: input.note, user_id: input.userId || null }).select('*').single();
     if (error) throw error;
@@ -229,6 +321,10 @@ async function createOrder(input: Omit<Order, 'id' | 'createdAt' | 'status'>): P
   const orders = readOrdersLocal(); orders.unshift(order); writeOrdersLocal(orders); return order;
 }
 async function listOrders(): Promise<Order[]> {
+  if (useNeon && sql) {
+    const rows = await sql`select * from orders order by created_at desc`;
+    return (rows as any[]).map(mapOrder);
+  }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
     if (error) throw error;
@@ -237,6 +333,10 @@ async function listOrders(): Promise<Order[]> {
   return readOrdersLocal();
 }
 async function updateOrderStatus(id: string, status: OrderStatus): Promise<Order | null> {
+  if (useNeon && sql) {
+    const rows = await sql`update orders set status=${status} where id=${id} returning *`;
+    return rows[0] ? mapOrder(rows[0]) : null;
+  }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('orders').update({ status }).eq('id', id).select('*').maybeSingle();
     if (error) throw error;
@@ -245,6 +345,10 @@ async function updateOrderStatus(id: string, status: OrderStatus): Promise<Order
   const orders = readOrdersLocal(); const order = orders.find((o) => o.id === id); if (!order) return null; order.status = status; writeOrdersLocal(orders); return order;
 }
 async function deleteOrder(id: string): Promise<boolean> {
+  if (useNeon && sql) {
+    const rows = await sql`delete from orders where id=${id} returning id`;
+    return (rows as any[]).length > 0;
+  }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('orders').delete().eq('id', id).select('id');
     if (error) throw error;
@@ -379,6 +483,11 @@ app.use((req, res, next) => { angularApp.handle(req).then((response) => (respons
 async function start() {
   ensureStore();
   logStore();
+  try {
+    await ensureNeonSchema();
+  } catch (e) {
+    console.error('Neon schema setup failed:', e);
+  }
   try {
     await ensureAdminSeed();
   } catch (e) {
