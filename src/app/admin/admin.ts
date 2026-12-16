@@ -77,11 +77,13 @@ export class Admin implements OnInit {
 
   protected readonly signingIn = signal(false);
   protected readonly signInError = signal('');
+  protected readonly showPassword = signal(false);
   protected signInForm = { email: '', password: '' };
 
   protected readonly productSaving = signal(false);
   protected readonly productError = signal('');
   protected readonly productSuccess = signal('');
+  protected readonly showProductForm = signal(true);
   protected productForm = {
     name: '',
     category: 'Hair',
@@ -320,12 +322,19 @@ export class Admin implements OnInit {
         this.productSuccess.set('Product added to collection.');
         this.products.set([res.product, ...this.products()]);
         this.productForm = { name: '', category: 'Hair', price: '', image: '', description: '', note: 'Available' };
+        this.showProductForm.set(false);
       },
       error: (err) => {
         this.productSaving.set(false);
         this.productError.set(err?.error?.message || 'Could not add product.');
       },
     });
+  }
+
+  protected openProductForm(): void {
+    this.productError.set('');
+    this.productSuccess.set('');
+    this.showProductForm.set(true);
   }
 
   protected deleteProduct(product: Product): void {

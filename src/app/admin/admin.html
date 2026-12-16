@@ -26,14 +26,19 @@
           <h1 class="admin-title">Admin sign in</h1>
           <p class="admin-sub">Sign in to manage products and customer orders. This page is not linked from the public shop.</p>
 
-          <form class="admin-form" (ngSubmit)="signIn()" novalidate>
+          <form class="admin-form" (ngSubmit)="signIn()" novalidate autocomplete="off">
             <label class="admin-field">
               <span class="admin-label">Email</span>
-              <input class="admin-input" type="email" name="email" [(ngModel)]="signInForm.email" placeholder="admin@abhair.com" autocomplete="username" />
+              <input class="admin-input" type="email" name="admin_email_login" [(ngModel)]="signInForm.email" placeholder="Enter admin email" autocomplete="off" autocapitalize="none" spellcheck="false" />
             </label>
             <label class="admin-field">
               <span class="admin-label">Password</span>
-              <input class="admin-input" type="password" name="password" [(ngModel)]="signInForm.password" placeholder="Enter password" autocomplete="current-password" />
+              <div class="password-wrap">
+                <input class="admin-input" [type]="showPassword() ? 'text' : 'password'" name="admin_password_login" [(ngModel)]="signInForm.password" placeholder="Enter password" autocomplete="new-password" />
+                <button class="password-toggle" type="button" (click)="showPassword.set(!showPassword())" [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'" [attr.aria-pressed]="showPassword()">
+                  {{ showPassword() ? 'Hide' : 'Show' }}
+                </button>
+              </div>
             </label>
             @if (signInError()) { <p class="admin-error" role="alert">{{ signInError() }}</p> }
             <button class="admin-btn admin-btn-primary" type="submit" [disabled]="signingIn()">
@@ -285,51 +290,62 @@
                   <h2 class="admin-card-title">Add product</h2>
                   <p class="admin-card-sub">Add a new item to the shop collection.</p>
                 </div>
+                @if (!showProductForm()) {
+                  <button class="admin-btn admin-btn-primary admin-btn-sm" type="button" (click)="openProductForm()">Add another product</button>
+                }
               </div>
 
-              <form class="product-form" (ngSubmit)="saveProduct()" novalidate>
-                <div class="form-grid">
-                  <label class="admin-field">
-                    <span class="admin-label">Product name <span class="req">*</span></span>
-                    <input class="admin-input" type="text" name="name" [(ngModel)]="productForm.name" placeholder="e.g. Body Wave Wig" />
-                  </label>
-                  <label class="admin-field">
-                    <span class="admin-label">Category <span class="req">*</span></span>
-                    <select class="admin-input admin-select" name="category" [(ngModel)]="productForm.category">
-                      <option value="Hair">Hair</option>
-                      <option value="Wigs">Wigs</option>
-                      <option value="Cosmetics">Cosmetics</option>
-                      <option value="Perfume">Perfume</option>
-                    </select>
-                  </label>
-                  <label class="admin-field">
-                    <span class="admin-label">Price (TSh) <span class="req">*</span></span>
-                    <input class="admin-input" type="text" name="price" [(ngModel)]="productForm.price" placeholder="e.g. 45000" />
-                  </label>
-                  <label class="admin-field">
-                    <span class="admin-label">Badge / note</span>
-                    <input class="admin-input" type="text" name="note" [(ngModel)]="productForm.note" placeholder="e.g. Available, New, Best seller" />
-                  </label>
-                  <label class="admin-field admin-field-full">
-                    <span class="admin-label">Product image <span class="req">*</span></span>
-                    <input class="admin-input admin-file" type="file" accept="image/*" (change)="onProductImageSelected($event)" />
-                    <span class="admin-help">Upload a JPG or PNG image (max 2MB).</span>
-                  </label>
-                  <label class="admin-field admin-field-full">
-                    <span class="admin-label">Description</span>
-                    <input class="admin-input" type="text" name="description" [(ngModel)]="productForm.description" placeholder="Short product description" />
-                  </label>
-                </div>
+              @if (productSuccess()) { <p class="admin-success" role="status">{{ productSuccess() }}</p> }
 
-                @if (productError()) { <p class="admin-error" role="alert">{{ productError() }}</p> }
-                @if (productSuccess()) { <p class="admin-success" role="status">{{ productSuccess() }}</p> }
+              @if (showProductForm()) {
+                <form class="product-form" (ngSubmit)="saveProduct()" novalidate>
+                  <div class="form-grid">
+                    <label class="admin-field">
+                      <span class="admin-label">Product name <span class="req">*</span></span>
+                      <input class="admin-input" type="text" name="name" [(ngModel)]="productForm.name" placeholder="e.g. Body Wave Wig" />
+                    </label>
+                    <label class="admin-field">
+                      <span class="admin-label">Category <span class="req">*</span></span>
+                      <select class="admin-input admin-select" name="category" [(ngModel)]="productForm.category">
+                        <option value="Hair">Hair</option>
+                        <option value="Wigs">Wigs</option>
+                        <option value="Cosmetics">Cosmetics</option>
+                        <option value="Perfume">Perfume</option>
+                      </select>
+                    </label>
+                    <label class="admin-field">
+                      <span class="admin-label">Price (TSh) <span class="req">*</span></span>
+                      <input class="admin-input" type="text" name="price" [(ngModel)]="productForm.price" placeholder="e.g. 45000" />
+                    </label>
+                    <label class="admin-field">
+                      <span class="admin-label">Badge / note</span>
+                      <input class="admin-input" type="text" name="note" [(ngModel)]="productForm.note" placeholder="e.g. Available, New, Best seller" />
+                    </label>
+                    <label class="admin-field admin-field-full">
+                      <span class="admin-label">Product image <span class="req">*</span></span>
+                      <input class="admin-input admin-file" type="file" accept="image/*" (change)="onProductImageSelected($event)" />
+                      <span class="admin-help">Upload a JPG or PNG image (max 2MB).</span>
+                    </label>
+                    <label class="admin-field admin-field-full">
+                      <span class="admin-label">Description</span>
+                      <input class="admin-input" type="text" name="description" [(ngModel)]="productForm.description" placeholder="Short product description" />
+                    </label>
+                  </div>
 
-                <div class="form-actions">
-                  <button class="admin-btn admin-btn-primary" type="submit" [disabled]="productSaving()">
-                    {{ productSaving() ? 'Adding product...' : 'Add to collection' }}
-                  </button>
+                  @if (productError()) { <p class="admin-error" role="alert">{{ productError() }}</p> }
+
+                  <div class="form-actions">
+                    <button class="admin-btn admin-btn-primary" type="submit" [disabled]="productSaving()">
+                      {{ productSaving() ? 'Adding product...' : 'Add to collection' }}
+                    </button>
+                  </div>
+                </form>
+              } @else {
+                <div class="upload-collapsed">
+                  <p class="admin-muted">Product upload is hidden after a successful upload.</p>
+                  <button class="admin-btn admin-btn-primary" type="button" (click)="openProductForm()">Add another product</button>
                 </div>
-              </form>
+              }
             </section>
 
             <section class="admin-card">

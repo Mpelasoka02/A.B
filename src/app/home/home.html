@@ -14,7 +14,7 @@
       <input type="text" placeholder="Search products..." [value]="searchQuery()" (input)="searchQuery.set($any($event.target).value)" aria-label="Search products" />
     </div>
 
-    <button class="cart-btn" type="button" (click)="openCart()" aria-label="Open cart">
+    <button class="cart-btn" type="button" (click)="openCart()" [attr.aria-label]="'Open cart, ' + cartCount() + ' items'">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 8V6a6 6 0 1 1 12 0v2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M3 8h18l-1 13H4L3 8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
       <span class="cart-badge" [class.show]="cartCount() > 0">{{ cartCount() }}</span>
     </button>

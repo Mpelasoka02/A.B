@@ -141,8 +141,7 @@ export class Home implements OnInit {
       this.cartItems.set([...items, { product, qty: 1 }]);
     }
     this.persistCart();
-    this.cartOpen.set(true);
-    this.checkoutOpen.set(false);
+    // Keep shopping flow smooth: don't force-open cart so customer can add more items.
   }
 
   protected increaseQty(productId: string): void {
