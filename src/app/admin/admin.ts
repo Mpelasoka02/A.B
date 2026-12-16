@@ -2,7 +2,6 @@ import { Component, OnInit, effect, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
-import { RouterLink } from '@angular/router';
 import { AuthService } from '../auth.service';
 
 type OrderStatus = 'new' | 'contacted' | 'completed' | 'cancelled';
@@ -63,7 +62,7 @@ interface Product {
 
 @Component({
   selector: 'app-admin',
-  imports: [FormsModule, DatePipe, RouterLink],
+  imports: [FormsModule, DatePipe],
   templateUrl: './admin.html',
   styleUrl: './admin.css',
 })

@@ -1,13 +1,13 @@
 <div class="admin-page">
   <header class="admin-header">
     <div class="admin-header-inner">
-      <a class="admin-brand" routerLink="/" aria-label="Back to shop">
+      <div class="admin-brand">
         <span class="admin-brand-mark">A.B</span>
         <span class="admin-brand-copy">
           <span class="admin-brand-name">A.B Hair &amp; Cosmetics</span>
           <span class="admin-brand-sub">Shop management</span>
         </span>
-      </a>
+      </div>
       <div class="admin-header-right">
         @if (auth.isAdmin()) {
           <span class="admin-user">{{ auth.user()?.email }}</span>
@@ -22,9 +22,8 @@
 
       @if (!auth.isAdmin()) {
         <section class="admin-card admin-login-card">
-          <p class="admin-kicker">Private area</p>
           <h1 class="admin-title">Admin sign in</h1>
-          <p class="admin-sub">Sign in to manage products and customer orders. This page is not linked from the public shop.</p>
+          <p class="admin-sub">Sign in to manage orders and your collection.</p>
 
           <form class="admin-form" (ngSubmit)="signIn()" novalidate autocomplete="off">
             <label class="admin-field">
@@ -50,16 +49,15 @@
 
         <div class="admin-page-head">
           <div>
-            <p class="admin-kicker">Dashboard</p>
-            <h1 class="admin-title">Manage shop</h1>
-            <p class="admin-sub">Add products to your collection and handle customer order requests.</p>
+            <h1 class="admin-title">Shop overview</h1>
+            <p class="admin-sub">Orders and collection at a glance.</p>
           </div>
           <button class="admin-btn admin-btn-ghost" type="button" (click)="refresh()">Refresh</button>
         </div>
 
         <div class="admin-stats">
           <div class="stat-card">
-            <span class="stat-label">New orders</span>
+            <span class="stat-label">New</span>
             <span class="stat-value">{{ count('new') }}</span>
           </div>
           <div class="stat-card">
@@ -91,7 +89,7 @@
             <div class="admin-card-head">
               <div>
                 <h2 class="admin-card-title">Customer orders</h2>
-                <p class="admin-card-sub">Orders placed from the website checkout. You can also add a manual order.</p>
+                <p class="admin-card-sub">Customer orders and manual entries.</p>
               </div>
               <div class="admin-head-actions">
                 <div class="admin-filters">
@@ -111,8 +109,8 @@
 
             <div class="selection-bar">
               <label class="select-all">
-                <input type="checkbox" [checked]="allVisibleSelected()" (change)="toggleSelectAllVisible($any($event.target).checked)" />
-                <span>Select all shown</span>
+                <input type="checkbox" [checked]="allVisibleSelected()" (change)="toggleSelectAllVisible($any($event.target).checked)" aria-label="Select all shown orders" />
+                <span>Select all</span>
               </label>
               @if (selectedCount() > 0) {
                 <span class="selected-count">{{ selectedCount() }} selected</span>
@@ -131,10 +129,6 @@
                   <label class="admin-field">
                     <span class="admin-label">Phone number <span class="req">*</span></span>
                     <input class="admin-input" type="tel" name="ophone" [(ngModel)]="orderForm.phone" placeholder="07XX XXX XXX" />
-                  </label>
-                  <label class="admin-field">
-                    <span class="admin-label">Email (optional)</span>
-                    <input class="admin-input" type="email" name="oemail" [(ngModel)]="orderForm.email" placeholder="customer@example.com" />
                   </label>
                   <label class="admin-field">
                     <span class="admin-label">Delivery method</span>
@@ -164,10 +158,6 @@
                     <span class="admin-label">Quantity</span>
                     <input class="admin-input" type="number" min="1" name="oqty" [(ngModel)]="orderForm.quantity" />
                   </label>
-                  <label class="admin-field">
-                    <span class="admin-label">Note (optional)</span>
-                    <input class="admin-input" type="text" name="onote" [(ngModel)]="orderForm.note" placeholder="Any details" />
-                  </label>
                 </div>
                 @if (orderSaveError()) { <p class="admin-error" role="alert">{{ orderSaveError() }}</p> }
                 @if (orderSaveSuccess()) { <p class="admin-success" role="status">{{ orderSaveSuccess() }}</p> }
@@ -193,7 +183,6 @@
                       <div>
                         <div class="order-name-row">
                           <h3 class="order-name">{{ group.customerName }}</h3>
-                          <span class="status-badge status-{{groupStatus(group)}}">{{ statusLabel(groupStatus(group)) }}</span>
                         </div>
                         <p class="order-meta">{{ group.phone }}@if (group.email) { <span> · {{ group.email }}</span> }</p>
                         <p class="order-meta">{{ group.orders.length }} order(s) · {{ group.itemCount }} item(s)</p>
@@ -210,8 +199,7 @@
                           <div class="order-top">
                             <div class="order-top-left">
                               <label class="order-select">
-                                <input type="checkbox" [checked]="isSelected(order.id)" (change)="toggleSelected(order.id, $any($event.target).checked)" />
-                                <span>Select</span>
+                                <input type="checkbox" [checked]="isSelected(order.id)" (change)="toggleSelected(order.id, $any($event.target).checked)" [attr.aria-label]="'Select order ' + order.id.slice(0,8)" />
                               </label>
                               <div>
                                 <div class="order-name-row">
@@ -342,34 +330,6 @@
                 </div>
               }
             </section>
-
-            <section class="admin-card">
-              <div class="admin-card-head">
-                <div>
-                  <h2 class="admin-card-title">Preview</h2>
-                  <p class="admin-card-sub">How the product card will appear.</p>
-                </div>
-              </div>
-              <div class="preview-card">
-                <div class="preview-media">
-                  @if (productForm.image) {
-                    <img [src]="productForm.image" [alt]="productForm.name || 'Product preview'" />
-                  } @else {
-                    <div class="preview-placeholder">
-                      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16v10H4V7Z" stroke="currentColor" stroke-width="1.4"/><path d="m8 13 2-2 2 2 3-3 1 1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="9" cy="10" r="1" fill="currentColor"/></svg>
-                      <span>Image preview</span>
-                    </div>
-                  }
-                  @if (productForm.note) { <span class="preview-ribbon">{{ productForm.note }}</span> }
-                </div>
-                <div class="preview-body">
-                  <div class="preview-cat">{{ productForm.category || 'Category' }}</div>
-                  <div class="preview-name">{{ productForm.name || 'Product name' }}</div>
-                  <div class="preview-price"><span class="cur">TSh</span>{{ productForm.price || '0' }}</div>
-                  <div class="preview-btn">Add to Cart</div>
-                </div>
-              </div>
-            </section>
           </div>
 
           <section class="admin-card" style="margin-top:20px;">
@@ -393,11 +353,11 @@
                       @if (product.image) {
                         <img [src]="product.image" [alt]="product.name" loading="lazy" />
                       } @else {
-                        <div class="preview-placeholder"><span>No image</span></div>
+                        <div class="collection-placeholder"><span>No image</span></div>
                       }
                     </div>
                     <div class="collection-body">
-                      <div class="preview-cat">{{ product.category }}</div>
+                      <div class="collection-cat">{{ product.category }}</div>
                       <div class="collection-name">{{ product.name }}</div>
                       <div class="collection-price">{{ product.price }}</div>
                       <div class="collection-actions">
