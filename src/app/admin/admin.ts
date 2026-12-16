@@ -89,7 +89,6 @@ export class Admin implements OnInit {
     category: 'Hair',
     price: '',
     image: '',
-    description: '',
     note: 'Available',
   };
 
@@ -300,7 +299,7 @@ export class Admin implements OnInit {
       const src = String(reader.result || '');
       const img = new Image();
       img.onload = () => {
-        const max = 900;
+        const max = 700;
         let { width, height } = img;
         if (width > max || height > max) {
           const scale = Math.min(max / width, max / height);
@@ -316,10 +315,10 @@ export class Admin implements OnInit {
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
 
-        let dataUrl = canvas.toDataURL('image/jpeg', 0.76);
-        if (dataUrl.length > 450000) dataUrl = canvas.toDataURL('image/jpeg', 0.66);
-        if (dataUrl.length > 450000) dataUrl = canvas.toDataURL('image/jpeg', 0.56);
-        if (dataUrl.length > 450000) dataUrl = canvas.toDataURL('image/jpeg', 0.46);
+        let dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        if (dataUrl.length > 180000) dataUrl = canvas.toDataURL('image/jpeg', 0.62);
+        if (dataUrl.length > 180000) dataUrl = canvas.toDataURL('image/jpeg', 0.52);
+        if (dataUrl.length > 180000) dataUrl = canvas.toDataURL('image/jpeg', 0.42);
         this.productForm.image = dataUrl;
       };
       img.onerror = () => { this.productError.set('Could not read the selected image.'); };
@@ -343,14 +342,14 @@ export class Admin implements OnInit {
       category,
       price: price.startsWith('TSh') ? price : `TSh ${price}`,
       image: this.productForm.image,
-      description: this.productForm.description.trim() || name,
+      description: name,
       note: this.productForm.note.trim() || 'Available',
     }, { headers: this.auth.headers() }).subscribe({
       next: (res) => {
         this.productSaving.set(false);
         this.productSuccess.set('Product added to collection.');
         this.products.set([res.product, ...this.products()]);
-        this.productForm = { name: '', category: 'Hair', price: '', image: '', description: '', note: 'Available' };
+        this.productForm = { name: '', category: 'Hair', price: '', image: '', note: 'Available' };
         this.showProductForm.set(false);
       },
       error: (err) => {

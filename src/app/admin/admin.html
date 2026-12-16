@@ -326,10 +326,6 @@
                       <input class="admin-input admin-file" type="file" accept="image/*" (change)="onProductImageSelected($event)" />
                       <span class="admin-help">Upload a JPG or PNG image (max 8MB, auto-compressed for faster loading).</span>
                     </label>
-                    <label class="admin-field admin-field-full">
-                      <span class="admin-label">Description</span>
-                      <input class="admin-input" type="text" name="description" [(ngModel)]="productForm.description" placeholder="Short product description" />
-                    </label>
                   </div>
 
                   @if (productError()) { <p class="admin-error" role="alert">{{ productError() }}</p> }
@@ -342,8 +338,7 @@
                 </form>
               } @else {
                 <div class="upload-collapsed">
-                  <p class="admin-muted">Click “Add collection” when you want to add a product.</p>
-                  <button class="admin-btn admin-btn-primary" type="button" (click)="openProductForm()">Add collection</button>
+                  <p class="admin-muted">Form hidden. Use the “Add collection” button above when you want to add another product.</p>
                 </div>
               }
             </section>

@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { neon, NeonQueryFunction } from '@neondatabase/serverless';
+import sharp from 'sharp';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 const app = express();
@@ -144,14 +145,41 @@ function writeJsonFile(file: string, value: unknown): void { writeFileSync(file,
 function defaultProducts(): Product[] {
   const now = new Date().toISOString();
   return [
-    { id: randomUUID(), createdAt: now, name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=80&w=900&auto=format&fit=crop', description: 'Natural looking lace front wig', note: 'Natural finish', featured: true },
-    { id: randomUUID(), createdAt: now, name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=80&w=900&auto=format&fit=crop', description: 'Soft body wave bundles', note: 'Soft & full', featured: true },
-    { id: randomUUID(), createdAt: now, name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=80&w=900&auto=format&fit=crop', description: 'Everyday beauty essentials', note: 'Everyday glow', featured: true },
-    { id: randomUUID(), createdAt: now, name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=80&w=900&auto=format&fit=crop', description: 'Lip and face beauty products', note: 'Customer favourite', featured: true },
+    { id: randomUUID(), createdAt: now, name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop', description: 'Natural looking lace front wig', note: 'Natural finish', featured: true },
+    { id: randomUUID(), createdAt: now, name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=65&w=650&auto=format&fit=crop', description: 'Soft body wave bundles', note: 'Soft & full', featured: true },
+    { id: randomUUID(), createdAt: now, name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=65&w=650&auto=format&fit=crop', description: 'Everyday beauty essentials', note: 'Everyday glow', featured: true },
+    { id: randomUUID(), createdAt: now, name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=65&w=650&auto=format&fit=crop', description: 'Lip and face beauty products', note: 'Customer favourite', featured: true },
   ];
 }
 
 function clean(value: unknown, max = 200): string { return String(value ?? '').trim().slice(0, max); }
+
+// Product images are stored inline as data URLs. Large images make /api/products
+// huge and slow, so normalize them to small JPEGs on the server.
+const MAX_IMAGE_CHARS = 220000; // ~165 KB binary after base64 decode
+const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop';
+async function optimizeImageUrl(input: string): Promise<string> {
+  const value = String(input || '').trim();
+  if (!value.startsWith('data:image/')) return value;
+  if (value.length <= MAX_IMAGE_CHARS) return value;
+  const match = /^data:image\/[^;]+;base64,([\s\S]*)$/.exec(value);
+  if (!match) return value;
+  try {
+    const bytes = Buffer.from(match[1], 'base64');
+    if (!bytes.length) return value;
+    const out = await sharp(bytes, { failOn: 'error' })
+      .rotate()
+      .resize({ width: 800, height: 800, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 72, mozjpeg: true })
+      .toBuffer();
+    const optimized = `data:image/jpeg;base64,${out.toString('base64')}`;
+    return optimized.length < value.length ? optimized : value;
+  } catch (e) {
+    console.error('Image optimization failed for an upload; keeping original:', e);
+    return value;
+  }
+}
 function normalizeEmail(email: string): string { return clean(email, 120).toLowerCase(); }
 function hashPassword(password: string): string {
   const salt = randomBytes(16).toString('hex');
@@ -306,6 +334,27 @@ async function removeProduct(id: string): Promise<boolean> {
   }
   const products = readProductsLocal(); const next = products.filter((p) => p.id !== id); if (next.length === products.length) return false; writeProductsLocal(next); return true;
 }
+async function updateProductImage(id: string, image: string): Promise<void> {
+  if (useNeon && sql) { await sql`update products set image=${image} where id=${id}`; return; }
+  if (useSupabase && supabase) {
+    const { error } = await supabase.from('products').update({ image }).eq('id', id);
+    if (error) throw error;
+    return;
+  }
+  const products = readProductsLocal();
+  const index = products.findIndex((p) => p.id === id);
+  if (index >= 0) { products[index] = { ...products[index], image }; writeProductsLocal(products); }
+}
+async function optimizeStoredImages(): Promise<void> {
+  const products = await listProducts();
+  let changed = 0;
+  for (const product of products) {
+    if (typeof product.image !== 'string' || !product.image.startsWith('data:image/') || product.image.length <= MAX_IMAGE_CHARS) continue;
+    const optimized = await optimizeImageUrl(product.image);
+    if (optimized !== product.image) { await updateProductImage(product.id, optimized); changed++; }
+  }
+  if (changed) console.log(`Optimized ${changed} stored product image(s) for faster loading.`);
+}
 async function createOrder(input: Omit<Order, 'id' | 'createdAt' | 'status'>): Promise<Order> {
   if (useNeon && sql) {
     const rows = await sql`insert into orders (status,customer_name,phone,email,delivery_method,address,product,quantity,size_length,color,note,user_id)
@@ -422,11 +471,11 @@ app.post('/api/products', async (req, res) => {
     const category = clean(body['category'], 60) || 'Hair';
     const price = clean(body['price'], 60);
     // Product images are uploaded as base64 data URLs, so they need a much larger limit.
-  const image = clean(body['image'], 6000000);
+  const image = await optimizeImageUrl(clean(body['image'], 6000000));
     const description = clean(body['description'], 300);
     const note = clean(body['note'], 60);
     if (!name || !price) return res.status(400).json({ message: 'Product name and price are required.' });
-    const product = await createProduct({ name, category, price, image: image || 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=80&w=900&auto=format&fit=crop', description: description || name, note: note || 'Available', featured: true });
+    const product = await createProduct({ name, category, price, image: image || FALLBACK_IMAGE, description: description || name, note: note || 'Available', featured: true });
     return res.status(201).json({ ok: true, product });
   } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not add product.' }); }
 });
@@ -492,6 +541,11 @@ async function start() {
     await ensureAdminSeed();
   } catch (e) {
     console.error('Admin seed skipped:', e);
+  }
+  try {
+    await optimizeStoredImages();
+  } catch (e) {
+    console.error('Stored image optimization skipped:', e);
   }
   if (isMainModule(import.meta.url) || process.env['pm_id']) {
     const port = process.env['PORT'] || 4000;

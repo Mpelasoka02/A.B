@@ -20,10 +20,13 @@
     "@angular/platform-server": "^22.1.0",
     "@angular/router": "^22.1.0",
     "@angular/ssr": "^22.1.7",
+    "@neon/config": "^1.16.0",
+    "@neon/env": "^2.1.27",
     "@neondatabase/serverless": "^1.2.2",
     "@supabase/supabase-js": "^2.120.1",
     "express": "^5.1.0",
     "rxjs": "~7.8.0",
+    "sharp": "^0.35.6",
     "tslib": "^2.3.0"
   },
   "devDependencies": {
