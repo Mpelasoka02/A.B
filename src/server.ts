@@ -7,7 +7,7 @@ import {
 import express from 'express';
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { randomUUID, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { neon, NeonQueryFunction } from '@neondatabase/serverless';
 import sharp from 'sharp';
@@ -67,6 +67,31 @@ const productsFile = join(dataDir, 'products.json');
 const ADMIN_EMAIL = (process.env['ADMIN_EMAIL'] || 'admin@abhair.com').toLowerCase();
 const ADMIN_PASSWORD = process.env['ADMIN_PASSWORD'] || 'abhair2026';
 const ADMIN_NAME = process.env['ADMIN_NAME'] || 'A.B Admin';
+
+// Stateless admin token: works even when no database/file store is available
+// (e.g. a Vercel function without DATABASE_URL).
+const ADMIN_TOKEN_SECRET = `${ADMIN_EMAIL}:${ADMIN_PASSWORD}:ab-hair-admin`;
+function adminSessionUser(): User {
+  return { id: 'admin', createdAt: new Date().toISOString(), name: ADMIN_NAME, email: ADMIN_EMAIL, phone: '', passwordHash: '', role: 'admin' };
+}
+function makeAdminToken(): string {
+  const payload = Buffer.from(JSON.stringify({ email: ADMIN_EMAIL, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 })).toString('base64url');
+  const sig = createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
+  return `adm.${payload}.${sig}`;
+}
+function readAdminToken(token: string): boolean {
+  if (!token.startsWith('adm.')) return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  const payload = parts[1];
+  const sig = parts[2];
+  const expected = createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
+  if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return false;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { email?: string; exp?: number };
+    return data.email === ADMIN_EMAIL && typeof data.exp === 'number' && data.exp > Date.now();
+  } catch { return false; }
+}
 
 const DATABASE_URL = process.env['DATABASE_URL'] || process.env['POSTGRES_URL'] || process.env['NEON_DATABASE_URL'] || '';
 const useNeon = !!DATABASE_URL;
@@ -409,6 +434,7 @@ async function deleteOrder(id: string): Promise<boolean> {
 async function getAuthUser(req: express.Request): Promise<User | null> {
   const header = req.header('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (readAdminToken(token)) return adminSessionUser();
   return getUserByToken(token);
 }
 async function requireAdmin(req: express.Request, res: express.Response): Promise<User | null> {
@@ -442,8 +468,15 @@ app.post('/api/auth/signin', async (req, res) => {
     const email = normalizeEmail(String(body['email'] ?? ''));
     const password = String(body['password'] ?? '');
     if (!email || !password) return res.status(400).json({ message: 'Email and password are required.' });
+
+    // Owner login from environment variables always works, even if the data
+    // store is unavailable (common on serverless without DATABASE_URL).
+    if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
+      return res.json({ token: makeAdminToken(), user: safeUser(adminSessionUser()) });
+    }
+
     const user = await getUserByEmail(email);
-    if (!user || !verifyPassword(password, user.passwordHash)) return res.status(401).json({ message: 'Incorrect email or password.' });
+    if (!user || user.role !== 'admin' || !verifyPassword(password, user.passwordHash)) return res.status(401).json({ message: 'Incorrect email or password.' });
     const token = await createSession(user.id);
     return res.json({ token, user: safeUser(user) });
   } catch (e: any) { console.error(e); return res.status(500).json({ message: 'Could not sign in.' }); }
