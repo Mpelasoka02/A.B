@@ -6,63 +6,389 @@ import {
 } from '@angular/ssr/node';
 import express from 'express';
 import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
-
 const app = express();
 const angularApp = new AngularNodeAppEngine();
+app.use(express.json({ limit: '8mb' }));
 
-/**
- * Example Express Rest API endpoints can be defined here.
- * Uncomment and define endpoints as necessary.
- *
- * Example:
- * ```ts
- * app.get('/api/{*splat}', (req, res) => {
- *   // Handle API request
- * });
- * ```
- */
+type OrderStatus = 'new' | 'contacted' | 'completed' | 'cancelled';
+type UserRole = 'admin' | 'customer';
 
-/**
- * Serve static files from /browser
- */
-app.use(
-  express.static(browserDistFolder, {
-    maxAge: '1y',
-    index: false,
-    redirect: false,
-  }),
-);
-
-/**
- * Handle all other requests by rendering the Angular application.
- */
-app.use((req, res, next) => {
-  angularApp
-    .handle(req)
-    .then((response) =>
-      response ? writeResponseToNodeResponse(response, res) : next(),
-    )
-    .catch(next);
-});
-
-/**
- * Start the server if this module is the main entry point, or it is ran via PM2.
- * The server listens on the port defined by the `PORT` environment variable, or defaults to 4000.
- */
-if (isMainModule(import.meta.url) || process.env['pm_id']) {
-  const port = process.env['PORT'] || 4000;
-  app.listen(port, (error) => {
-    if (error) {
-      throw error;
-    }
-
-    console.log(`Node Express server listening on http://localhost:${port}`);
-  });
+interface Order {
+  id: string;
+  createdAt: string;
+  status: OrderStatus;
+  customerName: string;
+  phone: string;
+  email: string;
+  deliveryMethod: string;
+  address: string;
+  product: string;
+  quantity: number;
+  note: string;
+  sizeLength?: string;
+  color?: string;
+  userId?: string | null;
+}
+interface User {
+  id: string;
+  createdAt: string;
+  name: string;
+  email: string;
+  phone: string;
+  passwordHash: string;
+  role: UserRole;
+}
+interface Session { token: string; userId: string; createdAt: string; }
+interface Product {
+  id: string;
+  createdAt: string;
+  name: string;
+  category: string;
+  price: string;
+  image: string;
+  description: string;
+  note: string;
+  featured: boolean;
 }
 
-/**
- * Request handler used by the Angular CLI (for dev-server and during build) or Firebase Cloud Functions.
- */
+const dataDir = join(process.cwd(), 'data');
+const ordersFile = join(dataDir, 'orders.json');
+const usersFile = join(dataDir, 'users.json');
+const sessionsFile = join(dataDir, 'sessions.json');
+const productsFile = join(dataDir, 'products.json');
+
+const ADMIN_EMAIL = (process.env['ADMIN_EMAIL'] || 'admin@abhair.com').toLowerCase();
+const ADMIN_PASSWORD = process.env['ADMIN_PASSWORD'] || 'abhair2026';
+const ADMIN_NAME = process.env['ADMIN_NAME'] || 'A.B Admin';
+
+const SUPABASE_URL = process.env['SUPABASE_URL'] || '';
+const SUPABASE_SERVICE_ROLE_KEY = process.env['SUPABASE_SERVICE_ROLE_KEY'] || '';
+const useSupabase = !!(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+const supabase: SupabaseClient | null = useSupabase
+  ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+  : null;
+
+function logStore() {
+  console.log(useSupabase ? 'Using Supabase data store.' : 'Using local JSON data store (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to use Supabase).');
+}
+
+function ensureStore(): void {
+  if (useSupabase) return;
+  if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
+  if (!existsSync(ordersFile)) writeFileSync(ordersFile, '[]', 'utf8');
+  if (!existsSync(usersFile)) writeFileSync(usersFile, '[]', 'utf8');
+  if (!existsSync(sessionsFile)) writeFileSync(sessionsFile, '[]', 'utf8');
+  if (!existsSync(productsFile)) writeFileSync(productsFile, JSON.stringify(defaultProducts(), null, 2), 'utf8');
+}
+function readJsonFile<T>(file: string, fallback: T): T { try { return JSON.parse(readFileSync(file, 'utf8')) as T; } catch { return fallback; } }
+function writeJsonFile(file: string, value: unknown): void { writeFileSync(file, JSON.stringify(value, null, 2), 'utf8'); }
+
+function defaultProducts(): Product[] {
+  const now = new Date().toISOString();
+  return [
+    { id: randomUUID(), createdAt: now, name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=80&w=900&auto=format&fit=crop', description: 'Natural looking lace front wig', note: 'Natural finish', featured: true },
+    { id: randomUUID(), createdAt: now, name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=80&w=900&auto=format&fit=crop', description: 'Soft body wave bundles', note: 'Soft & full', featured: true },
+    { id: randomUUID(), createdAt: now, name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=80&w=900&auto=format&fit=crop', description: 'Everyday beauty essentials', note: 'Everyday glow', featured: true },
+    { id: randomUUID(), createdAt: now, name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=80&w=900&auto=format&fit=crop', description: 'Lip and face beauty products', note: 'Customer favourite', featured: true },
+  ];
+}
+
+function clean(value: unknown, max = 200): string { return String(value ?? '').trim().slice(0, max); }
+function normalizeEmail(email: string): string { return clean(email, 120).toLowerCase(); }
+function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString('hex');
+  const hash = scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+function verifyPassword(password: string, stored: string): boolean {
+  const [salt, hash] = String(stored || '').split(':');
+  if (!salt || !hash) return false;
+  const hashBuf = Buffer.from(hash, 'hex');
+  const derived = scryptSync(password, salt, 64);
+  if (hashBuf.length !== derived.length) return false;
+  return timingSafeEqual(hashBuf, derived);
+}
+function safeUser(user: User) { return { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role, createdAt: user.createdAt }; }
+
+function mapUser(row: any): User {
+  return { id: row.id, createdAt: row.created_at || row.createdAt, name: row.name, email: row.email, phone: row.phone || '', passwordHash: row.password_hash || row.passwordHash, role: row.role };
+}
+function mapOrder(row: any): Order {
+  return { id: row.id, createdAt: row.created_at || row.createdAt, status: row.status, customerName: row.customer_name ?? row.customerName, phone: row.phone, email: row.email || '', deliveryMethod: row.delivery_method ?? row.deliveryMethod, address: row.address || '', product: row.product, quantity: row.quantity || 1, note: row.note || '', sizeLength: row.size_length ?? row.sizeLength ?? '', color: row.color ?? '', userId: row.user_id ?? row.userId ?? null };
+}
+function mapProduct(row: any): Product {
+  return { id: row.id, createdAt: row.created_at || row.createdAt, name: row.name, category: row.category, price: row.price, image: row.image || '', description: row.description || '', note: row.note || '', featured: !!row.featured };
+}
+
+/* Local store helpers */
+function readUsersLocal(): User[] { ensureStore(); const v = readJsonFile<unknown>(usersFile, []); return Array.isArray(v) ? (v as User[]) : []; }
+function writeUsersLocal(users: User[]) { ensureStore(); writeJsonFile(usersFile, users); }
+function readSessionsLocal(): Session[] { ensureStore(); const v = readJsonFile<unknown>(sessionsFile, []); return Array.isArray(v) ? (v as Session[]) : []; }
+function writeSessionsLocal(s: Session[]) { ensureStore(); writeJsonFile(sessionsFile, s); }
+function readOrdersLocal(): Order[] { ensureStore(); const v = readJsonFile<unknown>(ordersFile, []); return Array.isArray(v) ? (v as Order[]) : []; }
+function writeOrdersLocal(o: Order[]) { ensureStore(); writeJsonFile(ordersFile, o); }
+function readProductsLocal(): Product[] { ensureStore(); const v = readJsonFile<unknown>(productsFile, []); if (!Array.isArray(v) || v.length === 0) { const d = defaultProducts(); writeJsonFile(productsFile, d); return d; } return v as Product[]; }
+function writeProductsLocal(p: Product[]) { ensureStore(); writeJsonFile(productsFile, p); }
+
+/* Data access */
+async function getUserByEmail(email: string): Promise<User | null> {
+  if (useSupabase && supabase) {
+    const { data } = await supabase.from('users').select('*').ilike('email', email).limit(1).maybeSingle();
+    return data ? mapUser(data) : null;
+  }
+  return readUsersLocal().find((u) => u.email.toLowerCase() === email.toLowerCase()) || null;
+}
+async function getUserById(id: string): Promise<User | null> {
+  if (useSupabase && supabase) {
+    const { data } = await supabase.from('users').select('*').eq('id', id).maybeSingle();
+    return data ? mapUser(data) : null;
+  }
+  return readUsersLocal().find((u) => u.id === id) || null;
+}
+async function createUser(user: Omit<User, 'id' | 'createdAt'>): Promise<User> {
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('users').insert({ name: user.name, email: user.email, phone: user.phone, password_hash: user.passwordHash, role: user.role }).select('*').single();
+    if (error) throw error;
+    return mapUser(data);
+  }
+  const created: User = { id: randomUUID(), createdAt: new Date().toISOString(), ...user };
+  const users = readUsersLocal(); users.push(created); writeUsersLocal(users); return created;
+}
+async function ensureAdminSeed(): Promise<void> {
+  const existing = await getUserByEmail(ADMIN_EMAIL);
+  if (existing) return;
+  try {
+    await createUser({ name: ADMIN_NAME, email: ADMIN_EMAIL, phone: '', passwordHash: hashPassword(ADMIN_PASSWORD), role: 'admin' });
+    console.log(`Seeded admin account: ${ADMIN_EMAIL}`);
+  } catch (e) {
+    console.error('Admin seed failed (may already exist):', e);
+  }
+}
+async function createSession(userId: string): Promise<string> {
+  const token = randomUUID() + randomUUID();
+  if (useSupabase && supabase) {
+    const { error } = await supabase.from('sessions').insert({ token, user_id: userId });
+    if (error) throw error;
+    return token;
+  }
+  const sessions = readSessionsLocal(); sessions.push({ token, userId, createdAt: new Date().toISOString() }); writeSessionsLocal(sessions); return token;
+}
+async function getUserByToken(token: string): Promise<User | null> {
+  if (!token) return null;
+  if (useSupabase && supabase) {
+    const { data: session } = await supabase.from('sessions').select('*').eq('token', token).maybeSingle();
+    if (!session) return null;
+    return getUserById(session.user_id);
+  }
+  const session = readSessionsLocal().find((s) => s.token === token);
+  if (!session) return null;
+  return getUserById(session.userId);
+}
+async function deleteSession(token: string): Promise<void> {
+  if (!token) return;
+  if (useSupabase && supabase) { await supabase.from('sessions').delete().eq('token', token); return; }
+  writeSessionsLocal(readSessionsLocal().filter((s) => s.token !== token));
+}
+async function listProducts(): Promise<Product[]> {
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('products').select('*').order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapProduct);
+  }
+  return readProductsLocal();
+}
+async function createProduct(input: Omit<Product, 'id' | 'createdAt'>): Promise<Product> {
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('products').insert({ name: input.name, category: input.category, price: input.price, image: input.image, description: input.description, note: input.note, featured: input.featured }).select('*').single();
+    if (error) throw error;
+    return mapProduct(data);
+  }
+  const product: Product = { id: randomUUID(), createdAt: new Date().toISOString(), ...input };
+  const products = readProductsLocal(); products.unshift(product); writeProductsLocal(products); return product;
+}
+async function removeProduct(id: string): Promise<boolean> {
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('products').delete().eq('id', id).select('id');
+    if (error) throw error;
+    return (data || []).length > 0;
+  }
+  const products = readProductsLocal(); const next = products.filter((p) => p.id !== id); if (next.length === products.length) return false; writeProductsLocal(next); return true;
+}
+async function createOrder(input: Omit<Order, 'id' | 'createdAt' | 'status'>): Promise<Order> {
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('orders').insert({ status: 'new', customer_name: input.customerName, phone: input.phone, email: input.email, delivery_method: input.deliveryMethod, address: input.address, product: input.product, quantity: input.quantity, size_length: input.sizeLength || '', color: input.color || '', note: input.note, user_id: input.userId || null }).select('*').single();
+    if (error) throw error;
+    return mapOrder(data);
+  }
+  const order: Order = { id: randomUUID(), createdAt: new Date().toISOString(), status: 'new', ...input };
+  const orders = readOrdersLocal(); orders.unshift(order); writeOrdersLocal(orders); return order;
+}
+async function listOrders(): Promise<Order[]> {
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapOrder);
+  }
+  return readOrdersLocal();
+}
+async function updateOrderStatus(id: string, status: OrderStatus): Promise<Order | null> {
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('orders').update({ status }).eq('id', id).select('*').maybeSingle();
+    if (error) throw error;
+    return data ? mapOrder(data) : null;
+  }
+  const orders = readOrdersLocal(); const order = orders.find((o) => o.id === id); if (!order) return null; order.status = status; writeOrdersLocal(orders); return order;
+}
+async function deleteOrder(id: string): Promise<boolean> {
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('orders').delete().eq('id', id).select('id');
+    if (error) throw error;
+    return (data || []).length > 0;
+  }
+  const orders = readOrdersLocal(); const next = orders.filter((o) => o.id !== id); if (next.length === orders.length) return false; writeOrdersLocal(next); return true;
+}
+
+async function getAuthUser(req: express.Request): Promise<User | null> {
+  const header = req.header('authorization') || '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  return getUserByToken(token);
+}
+async function requireAdmin(req: express.Request, res: express.Response): Promise<User | null> {
+  const user = await getAuthUser(req);
+  if (!user || user.role !== 'admin') { res.status(401).json({ message: 'Admin sign-in required.' }); return null; }
+  return user;
+}
+
+/* Routes */
+app.post('/api/auth/signup', async (req, res) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const name = clean(body['name'], 100);
+    const email = normalizeEmail(String(body['email'] ?? ''));
+    const phone = clean(body['phone'], 40);
+    const password = String(body['password'] ?? '');
+    if (!name || !email || !password) return res.status(400).json({ message: 'Name, email, and password are required.' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ message: 'Please enter a valid email address.' });
+    if (password.length < 6) return res.status(400).json({ message: 'Password must be at least 6 characters.' });
+    const existing = await getUserByEmail(email);
+    if (existing) return res.status(409).json({ message: 'An account with this email already exists.' });
+    const user = await createUser({ name, email, phone, passwordHash: hashPassword(password), role: 'customer' });
+    const token = await createSession(user.id);
+    return res.status(201).json({ token, user: safeUser(user) });
+  } catch (e: any) { console.error(e); return res.status(500).json({ message: 'Could not create account.' }); }
+});
+
+app.post('/api/auth/signin', async (req, res) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const email = normalizeEmail(String(body['email'] ?? ''));
+    const password = String(body['password'] ?? '');
+    if (!email || !password) return res.status(400).json({ message: 'Email and password are required.' });
+    const user = await getUserByEmail(email);
+    if (!user || !verifyPassword(password, user.passwordHash)) return res.status(401).json({ message: 'Incorrect email or password.' });
+    const token = await createSession(user.id);
+    return res.json({ token, user: safeUser(user) });
+  } catch (e: any) { console.error(e); return res.status(500).json({ message: 'Could not sign in.' }); }
+});
+
+app.get('/api/auth/me', async (req, res) => {
+  try { const user = await getAuthUser(req); if (!user) return res.status(401).json({ message: 'Not signed in.' }); return res.json({ user: safeUser(user) }); }
+  catch (e) { console.error(e); return res.status(500).json({ message: 'Could not load account.' }); }
+});
+
+app.post('/api/auth/signout', async (req, res) => {
+  try { const header = req.header('authorization') || ''; const token = header.startsWith('Bearer ') ? header.slice(7).trim() : ''; await deleteSession(token); return res.json({ ok: true }); }
+  catch (e) { console.error(e); return res.status(500).json({ message: 'Could not sign out.' }); }
+});
+
+app.get('/api/products', async (_req, res) => {
+  try { const products = await listProducts(); return res.json({ products }); }
+  catch (e) { console.error(e); return res.status(500).json({ message: 'Could not load products.' }); }
+});
+app.post('/api/products', async (req, res) => {
+  try {
+    if (!await requireAdmin(req, res)) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const name = clean(body['name'], 120);
+    const category = clean(body['category'], 60) || 'Hair';
+    const price = clean(body['price'], 60);
+    // Product images are uploaded as base64 data URLs, so they need a much larger limit.
+  const image = clean(body['image'], 6000000);
+    const description = clean(body['description'], 300);
+    const note = clean(body['note'], 60);
+    if (!name || !price) return res.status(400).json({ message: 'Product name and price are required.' });
+    const product = await createProduct({ name, category, price, image: image || 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=80&w=900&auto=format&fit=crop', description: description || name, note: note || 'Available', featured: true });
+    return res.status(201).json({ ok: true, product });
+  } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not add product.' }); }
+});
+app.delete('/api/products/:id', async (req, res) => {
+  try { if (!await requireAdmin(req, res)) return; const ok = await removeProduct(String(req.params['id'] || '')); if (!ok) return res.status(404).json({ message: 'Product not found.' }); return res.json({ ok: true }); }
+  catch (e) { console.error(e); return res.status(500).json({ message: 'Could not delete product.' }); }
+});
+
+app.post('/api/orders', async (req, res) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const authUser = await getAuthUser(req);
+    const customerName = clean(body['customerName'], 100);
+    const phone = clean(body['phone'], 40);
+    const email = clean(body['email'], 120);
+    const product = clean(body['product'], 120);
+    const deliveryMethod = clean(body['deliveryMethod'], 40) || 'Pickup';
+    const address = clean(body['address'], 300);
+    const note = clean(body['note'], 20000);
+    const sizeLength = clean(body['sizeLength'], 120);
+    const color = clean(body['color'], 120);
+    const quantityRaw = Number(body['quantity'] ?? 1);
+    const quantity = Number.isFinite(quantityRaw) ? Math.min(99, Math.max(1, Math.floor(quantityRaw))) : 1;
+    if (!customerName || !phone || !product) return res.status(400).json({ message: 'Name, phone number, and product are required.' });
+    if (deliveryMethod.toLowerCase() === 'delivery' && !address) return res.status(400).json({ message: 'Please provide a delivery address.' });
+    const order = await createOrder({ customerName, phone, email, deliveryMethod, address, product, quantity, sizeLength, color, note, userId: authUser?.id || null });
+    return res.status(201).json({ ok: true, orderId: order.id, order });
+  } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not place order.' }); }
+});
+app.get('/api/orders', async (req, res) => {
+  try { if (!await requireAdmin(req, res)) return; const orders = await listOrders(); return res.json({ orders }); }
+  catch (e) { console.error(e); return res.status(500).json({ message: 'Could not load orders.' }); }
+});
+app.patch('/api/orders/:id', async (req, res) => {
+  try {
+    if (!await requireAdmin(req, res)) return;
+    const id = String(req.params['id'] || '');
+    const status = clean((req.body as Record<string, unknown>)?.['status'], 30) as OrderStatus;
+    const allowed: OrderStatus[] = ['new', 'contacted', 'completed', 'cancelled'];
+    if (!allowed.includes(status)) return res.status(400).json({ message: 'Invalid status.' });
+    const order = await updateOrderStatus(id, status);
+    if (!order) return res.status(404).json({ message: 'Order not found.' });
+    return res.json({ ok: true, order });
+  } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not update order.' }); }
+});
+app.delete('/api/orders/:id', async (req, res) => {
+  try { if (!await requireAdmin(req, res)) return; const ok = await deleteOrder(String(req.params['id'] || '')); if (!ok) return res.status(404).json({ message: 'Order not found.' }); return res.json({ ok: true }); }
+  catch (e) { console.error(e); return res.status(500).json({ message: 'Could not delete order.' }); }
+});
+
+app.use(express.static(browserDistFolder, { maxAge: '1y', index: false, redirect: false }));
+app.use((req, res, next) => { angularApp.handle(req).then((response) => (response ? writeResponseToNodeResponse(response, res) : next())).catch(next); });
+
+async function start() {
+  ensureStore();
+  logStore();
+  try {
+    await ensureAdminSeed();
+  } catch (e) {
+    console.error('Admin seed skipped:', e);
+  }
+  if (isMainModule(import.meta.url) || process.env['pm_id']) {
+    const port = process.env['PORT'] || 4000;
+    app.listen(port, (error) => { if (error) throw error; console.log(`Node Express server listening on http://localhost:${port}`); });
+  }
+}
+start().catch((e) => { console.error('Failed to start server', e); });
+
 export const reqHandler = createNodeRequestHandler(app);

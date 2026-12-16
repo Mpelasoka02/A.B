@@ -1,1 +1,207 @@
-/* You can add global styles to this file, and also import other style files */
+:root {
+  --ink: #1f1a17;
+  --ink-soft: #4a4340;
+  --muted: #6f6762;
+  --cream: #ffffff;
+  --sand: #f8f6f4;
+  --blush: #e8d8d1;
+  --rose: #b07a67;
+  --gold: #b89a72;
+  --gold-light: #d6c4a8;
+  --white: #ffffff;
+  --line: #e9e3df;
+  --line-strong: #d9d1cb;
+  --surface: #ffffff;
+  --surface-alt: #fbf9f7;
+
+  --serif: 'Cormorant Garamond', 'Times New Roman', serif;
+  --sans: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+
+  --transition: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --radius: 6px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--ink);
+  background: #ffffff;
+  overflow-x: hidden;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+p, h1, h2, h3, h4, h5, h6 {
+  margin: 0;
+}
+
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input, textarea {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--rose);
+  outline-offset: 3px;
+}
+
+::selection {
+  background: #efe3dd;
+  color: var(--ink);
+}
+
+/* Utility */
+.container {
+  width: min(1240px, calc(100% - 48px));
+  margin-inline: auto;
+}
+
+.section-label {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8a6a5a;
+  margin-bottom: 14px;
+}
+
+.section-heading {
+  font-family: var(--sans);
+  font-size: clamp(1.9rem, 4.5vw, 3.2rem);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.section-heading em {
+  font-style: normal;
+  color: #8a5e4b;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 26px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  transition: background-color var(--transition), color var(--transition),
+    border-color var(--transition), transform var(--transition), box-shadow var(--transition);
+  white-space: nowrap;
+  position: relative;
+}
+
+.btn-primary {
+  background: #1f1a17;
+  color: #ffffff;
+  border-color: #1f1a17;
+}
+
+.btn-primary:hover {
+  background: #3a312d;
+  border-color: #3a312d;
+  transform: translateY(-1px);
+}
+
+.btn-outline {
+  background: #ffffff;
+  color: var(--ink);
+  border-color: #d8cfca;
+}
+
+.btn-outline:hover {
+  border-color: #1f1a17;
+  background: #faf8f7;
+}
+
+.btn-light {
+  background: #ffffff;
+  color: #1f1a17;
+  border-color: #ffffff;
+}
+
+.btn-light:hover {
+  background: #f7f3f1;
+  border-color: #f7f3f1;
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(1px, 1px, 1px, 1px) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+@media (max-width: 640px) {
+  .container {
+    width: min(1200px, calc(100% - 40px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
