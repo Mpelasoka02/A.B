@@ -78,9 +78,16 @@ const ADMIN_EMAILS = new Set([ADMIN_EMAIL, DEFAULT_ADMIN_EMAIL].map((e) => e.toL
 function adminSessionUser(email: string): User {
   return { id: 'admin', createdAt: new Date().toISOString(), name: ADMIN_NAME, email, phone: '', passwordHash: '', role: 'admin' };
 }
+// Avoid Buffer's "base64url" encoding (unsupported on some Node runtimes).
+function b64url(value: string | Buffer): string {
+  return Buffer.from(value).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function fromB64url(value: string): Buffer {
+  return Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+}
 function makeAdminToken(email: string): string {
-  const payload = Buffer.from(JSON.stringify({ email, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 })).toString('base64url');
-  const sig = createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
+  const payload = b64url(JSON.stringify({ email, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
+  const sig = b64url(createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest());
   return `adm.${payload}.${sig}`;
 }
 function readAdminToken(token: string): boolean {
@@ -89,10 +96,10 @@ function readAdminToken(token: string): boolean {
   if (parts.length !== 3) return false;
   const payload = parts[1];
   const sig = parts[2];
-  const expected = createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
+  const expected = b64url(createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest());
   if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return false;
   try {
-    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { email?: string; exp?: number };
+    const data = JSON.parse(fromB64url(payload).toString('utf8')) as { email?: string; exp?: number };
     return !!data.email && ADMIN_EMAILS.has(data.email.toLowerCase()) && typeof data.exp === 'number' && data.exp > Date.now();
   } catch { return false; }
 }
@@ -439,7 +446,7 @@ async function getAuthUser(req: express.Request): Promise<User | null> {
   const header = req.header('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (readAdminToken(token)) {
-    const data = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as { email: string };
+    const data = JSON.parse(fromB64url(token.split('.')[1]).toString('utf8')) as { email: string };
     return adminSessionUser(data.email);
   }
   return getUserByToken(token);
@@ -491,7 +498,21 @@ app.post('/api/auth/signin', async (req, res) => {
     if (!user || user.role !== 'admin' || !verifyPassword(password, user.passwordHash)) return res.status(401).json({ message: 'Incorrect email or password.' });
     const token = await createSession(user.id);
     return res.json({ token, user: safeUser(user) });
-  } catch (e: any) { console.error(e); return res.status(500).json({ message: 'Could not sign in.' }); }
+  } catch (e: any) {
+    console.error(e);
+    // Last-resort fallback: a correct owner credential must never be locked
+    // out by an unexpected serverless runtime error.
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const email = normalizeEmail(String(body['email'] ?? ''));
+      const password = String(body['password'] ?? '');
+      if ((email === ADMIN_EMAIL && password === ADMIN_PASSWORD) ||
+          (email === DEFAULT_ADMIN_EMAIL && password === DEFAULT_ADMIN_PASSWORD)) {
+        return res.json({ token: makeAdminToken(email), user: safeUser(adminSessionUser(email)) });
+      }
+    } catch (fallbackError) { console.error(fallbackError); }
+    return res.status(500).json({ message: 'Could not sign in.' });
+  }
 });
 
 app.get('/api/auth/me', async (req, res) => {

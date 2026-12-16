@@ -148,7 +148,8 @@ export class Admin implements OnInit {
       },
       error: (err) => {
         this.signingIn.set(false);
-        this.signInError.set(err?.error?.message || 'Could not sign in.');
+        const detail = typeof err?.error === 'string' ? err.error.trim().slice(0, 120) : '';
+        this.signInError.set(err?.error?.message || (err?.status ? `Sign-in failed (HTTP ${err.status}). ${detail}` : 'Could not sign in.'));
       },
     });
   }
