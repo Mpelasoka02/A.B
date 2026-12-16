@@ -10,7 +10,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { neon, NeonQueryFunction } from '@neondatabase/serverless';
-import sharp from 'sharp';
+
+// Load sharp only when an image actually needs resizing. A missing native
+// binary must never break the whole API (including sign-in).
+type SharpModule = typeof import('sharp');
+let sharpModule: SharpModule | null = null;
+async function getSharp(): Promise<SharpModule['default'] | null> {
+  if (sharpModule) return sharpModule.default;
+  try { sharpModule = await import('sharp'); return sharpModule.default; }
+  catch (e) { console.error('Image optimization unavailable:', e); return null; }
+}
 
 const browserDistFolder = join(import.meta.dirname, '../browser');
 const app = express();
@@ -105,15 +114,26 @@ function readAdminToken(token: string): boolean {
 }
 
 const DATABASE_URL = process.env['DATABASE_URL'] || process.env['POSTGRES_URL'] || process.env['NEON_DATABASE_URL'] || '';
-const useNeon = !!DATABASE_URL;
-const sql: NeonQueryFunction<false, false> | null = useNeon ? neon(DATABASE_URL) : null;
+let sql: NeonQueryFunction<false, false> | null = null;
+// neon() defers URL parsing to the first query, so validate it here. An
+// invalid DATABASE_URL must not break every API route with a 500.
+if (/^postgres(ql)?:\/\//i.test(DATABASE_URL)) {
+  try { sql = neon(DATABASE_URL); }
+  catch (e) { console.error('Invalid DATABASE_URL; Neon data store disabled:', e); }
+} else if (DATABASE_URL) {
+  console.error('DATABASE_URL is not a postgres:// URL; Neon data store disabled.');
+}
+const useNeon = !!sql;
 
 const SUPABASE_URL = process.env['SUPABASE_URL'] || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env['SUPABASE_SERVICE_ROLE_KEY'] || '';
-const useSupabase = !useNeon && !!(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
-const supabase: SupabaseClient | null = useSupabase
-  ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
-  : null;
+let supabase: SupabaseClient | null = null;
+if (!useNeon && SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+  try {
+    supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  } catch (e) { console.error('Invalid Supabase configuration; Supabase data store disabled:', e); }
+}
+const useSupabase = !useNeon && !!supabase;
 
 function logStore() {
   console.log(useNeon ? 'Using Neon/Postgres data store.' : useSupabase ? 'Using Supabase data store.' : 'Using local JSON data store (set DATABASE_URL for Neon/Postgres, or SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for Supabase).');
@@ -121,11 +141,17 @@ function logStore() {
 
 function ensureStore(): void {
   if (useNeon || useSupabase) return;
-  if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
-  if (!existsSync(ordersFile)) writeFileSync(ordersFile, '[]', 'utf8');
-  if (!existsSync(usersFile)) writeFileSync(usersFile, '[]', 'utf8');
-  if (!existsSync(sessionsFile)) writeFileSync(sessionsFile, '[]', 'utf8');
-  if (!existsSync(productsFile)) writeFileSync(productsFile, JSON.stringify(defaultProducts(), null, 2), 'utf8');
+  try {
+    if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
+    if (!existsSync(ordersFile)) writeFileSync(ordersFile, '[]', 'utf8');
+    if (!existsSync(usersFile)) writeFileSync(usersFile, '[]', 'utf8');
+    if (!existsSync(sessionsFile)) writeFileSync(sessionsFile, '[]', 'utf8');
+    if (!existsSync(productsFile)) writeFileSync(productsFile, JSON.stringify(defaultProducts(), null, 2), 'utf8');
+  } catch (e) {
+    // Serverless file systems are often read-only; reads still work via the
+    // bundled data folder, and sign-in uses credentials instead of this store.
+    console.error('Local data store setup skipped:', e);
+  }
 }
 
 async function ensureNeonSchema(): Promise<void> {
@@ -203,6 +229,8 @@ async function optimizeImageUrl(input: string): Promise<string> {
   try {
     const bytes = Buffer.from(match[1], 'base64');
     if (!bytes.length) return value;
+    const sharp = await getSharp();
+    if (!sharp) return value;
     const out = await sharp(bytes, { failOn: 'error' })
       .rotate()
       .resize({ width: 800, height: 800, fit: 'inside', withoutEnlargement: true })
@@ -335,8 +363,14 @@ async function deleteSession(token: string): Promise<void> {
 }
 async function listProducts(): Promise<Product[]> {
   if (useNeon && sql) {
-    const rows = await sql`select * from products order by created_at desc`;
-    return (rows as any[]).map(mapProduct);
+    try {
+      const rows = await sql`select * from products order by created_at desc`;
+      return (rows as any[]).map(mapProduct);
+    } catch (e) {
+      // Keep the shop usable if Neon is temporarily unreachable.
+      console.error('Could not read products from Neon:', e);
+      return defaultProducts();
+    }
   }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('products').select('*').order('created_at', { ascending: false });
@@ -407,8 +441,13 @@ async function createOrder(input: Omit<Order, 'id' | 'createdAt' | 'status'>): P
 }
 async function listOrders(): Promise<Order[]> {
   if (useNeon && sql) {
-    const rows = await sql`select * from orders order by created_at desc`;
-    return (rows as any[]).map(mapOrder);
+    try {
+      const rows = await sql`select * from orders order by created_at desc`;
+      return (rows as any[]).map(mapOrder);
+    } catch (e) {
+      console.error('Could not read orders from Neon:', e);
+      return [];
+    }
   }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
