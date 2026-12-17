@@ -125,6 +125,18 @@ if (/^postgres(ql)?:\/\//i.test(DATABASE_URL)) {
 }
 const useNeon = !!sql;
 
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} timed out`)), ms); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 const SUPABASE_URL = process.env['SUPABASE_URL'] || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env['SUPABASE_SERVICE_ROLE_KEY'] || '';
 let supabase: SupabaseClient | null = null;
@@ -373,10 +385,20 @@ async function deleteSession(token: string): Promise<void> {
   if (useSupabase && supabase) { await supabase.from('sessions').delete().eq('token', token); return; }
   writeSessionsLocal(readSessionsLocal().filter((s) => s.token !== token));
 }
+let productsCache: { at: number; items: Product[] } | null = null;
+const PRODUCTS_CACHE_MS = 30_000;
+
 async function getProductById(id: string): Promise<Product | null> {
+  const cached = productsCache?.items.find((p) => p.id === id);
+  if (cached) return cached;
   if (useNeon && sql) {
-    const rows = await sql`select * from products where id=${id} limit 1`;
-    return rows[0] ? mapProduct(rows[0]) : null;
+    try {
+      const rows = await withTimeout(sql`select * from products where id=${id} limit 1`, 2500, 'Neon product lookup') as any[];
+      return rows[0] ? mapProduct(rows[0]) : null;
+    } catch (e) {
+      console.error('Could not read product from Neon:', e);
+      return readProductsLocal().find((p) => p.id === id) || defaultProducts().find((p) => p.id === id) || null;
+    }
   }
   if (useSupabase && supabase) {
     const { data } = await supabase.from('products').select('*').eq('id', id).maybeSingle();
@@ -386,24 +408,34 @@ async function getProductById(id: string): Promise<Product | null> {
 }
 
 async function listProducts(): Promise<Product[]> {
+  if (productsCache && Date.now() - productsCache.at < PRODUCTS_CACHE_MS) return productsCache.items;
   if (useNeon && sql) {
     try {
-      const rows = await sql`select * from products order by created_at desc`;
-      return (rows as any[]).map(mapProduct);
+      const rows = await withTimeout(sql`select * from products order by created_at desc`, 2500, 'Neon products') as any[];
+      const items = (rows as any[]).map(mapProduct);
+      productsCache = { at: Date.now(), items };
+      return items;
     } catch (e) {
-      // Keep the shop usable if Neon is temporarily unreachable.
+      // Keep the shop usable if Neon is temporarily unreachable or slow.
       console.error('Could not read products from Neon:', e);
-      return defaultProducts();
+      const fallback = productsCache?.items?.length ? productsCache.items : (readProductsLocal().length ? readProductsLocal() : defaultProducts());
+      productsCache = { at: Date.now(), items: fallback };
+      return fallback;
     }
   }
   if (useSupabase && supabase) {
     const { data, error } = await supabase.from('products').select('*').order('created_at', { ascending: false });
     if (error) throw error;
-    return (data || []).map(mapProduct);
+    const items = (data || []).map(mapProduct);
+    productsCache = { at: Date.now(), items };
+    return items;
   }
-  return readProductsLocal();
+  const items = readProductsLocal();
+  productsCache = { at: Date.now(), items };
+  return items;
 }
 async function createProduct(input: Omit<Product, 'id' | 'createdAt'>): Promise<Product> {
+  productsCache = null;
   if (useNeon && sql) {
     const rows = await sql`insert into products (name,category,price,image,description,note,featured) values (${input.name},${input.category},${input.price},${input.image},${input.description},${input.note},${input.featured}) returning *`;
     return mapProduct(rows[0]);
@@ -417,6 +449,7 @@ async function createProduct(input: Omit<Product, 'id' | 'createdAt'>): Promise<
   const products = readProductsLocal(); products.unshift(product); writeProductsLocal(products); return product;
 }
 async function removeProduct(id: string): Promise<boolean> {
+  productsCache = null;
   if (useNeon && sql) {
     const rows = await sql`delete from products where id=${id} returning id`;
     return (rows as any[]).length > 0;
@@ -610,18 +643,38 @@ app.get('/api/products/:id/image', async (req, res) => {
   try {
     const id = String(req.params['id'] || '');
     const product = await getProductById(id);
-    if (!product) return res.status(404).end();
+    if (!product) return res.redirect(302, FALLBACK_IMAGE);
     const value = String(product.image || '').trim();
+    if (!value) return res.redirect(302, FALLBACK_IMAGE);
     if (!value.startsWith('data:image/')) {
-      return res.redirect(302, value || FALLBACK_IMAGE);
+      return res.redirect(302, value);
     }
     const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]*)$/.exec(value);
     if (!match) return res.redirect(302, FALLBACK_IMAGE);
-    const bytes = Buffer.from(match[2], 'base64');
-    res.setHeader('Content-Type', match[1]);
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    let bytes: Buffer = Buffer.from(match[2], 'base64');
+    let contentType = match[1];
+    // Large legacy images: compress on-the-fly so first load is fast too.
+    if (bytes.length > 120000) {
+      const sharp = await getSharp();
+      if (sharp) {
+        try {
+          bytes = await sharp(bytes, { failOn: 'error' })
+            .rotate()
+            .resize({ width: 720, height: 720, fit: 'inside', withoutEnlargement: true })
+            .flatten({ background: '#ffffff' })
+            .jpeg({ quality: 68, mozjpeg: true })
+            .toBuffer();
+          contentType = 'image/jpeg';
+          // Persist optimized copy when possible (best effort).
+          const dataUrl = `data:image/jpeg;base64,${bytes.toString('base64')}`;
+          updateProductImage(id, dataUrl).catch(() => {});
+        } catch (err) { console.error('On-the-fly image optimize failed:', err); }
+      }
+    }
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
     return res.status(200).send(bytes);
-  } catch (e) { console.error(e); return res.status(500).end(); }
+  } catch (e) { console.error(e); return res.redirect(302, FALLBACK_IMAGE); }
 });
 
 app.get('/api/products', async (_req, res) => {

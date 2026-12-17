@@ -39,7 +39,14 @@ export class Home implements OnInit {
 
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
-  protected readonly products = signal<Product[]>([]);
+  private readonly fallbackProducts: Product[] = [
+    { id: 'local-1', name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop', description: 'Natural looking lace front wig', note: 'Natural finish' },
+    { id: 'local-2', name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=65&w=650&auto=format&fit=crop', description: 'Soft body wave bundles', note: 'Soft & full' },
+    { id: 'local-3', name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=65&w=650&auto=format&fit=crop', description: 'Everyday beauty essentials', note: 'Everyday glow' },
+    { id: 'local-4', name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=65&w=650&auto=format&fit=crop', description: 'Lip and face beauty products', note: 'Customer favourite' },
+  ];
+
+  protected readonly products = signal<Product[]>(this.fallbackProducts);
   protected readonly selectedCategory = signal('All');
   protected readonly sortOption = signal<'featured' | 'price-low' | 'price-high' | 'name'>('featured');
   protected readonly searchQuery = signal('');
@@ -115,10 +122,10 @@ export class Home implements OnInit {
     this.http.get<any>('/api/products').subscribe({
       next: (res) => {
         const products = Array.isArray(res) ? res : (res?.products ?? []);
-        this.products.set(products);
+        if (Array.isArray(products) && products.length > 0) this.products.set(products);
       },
       error: () => {
-        this.products.set([]);
+        // Keep fallback products visible so the shop never looks empty.
       },
     });
   }
