@@ -385,8 +385,9 @@ async function deleteSession(token: string): Promise<void> {
   if (useSupabase && supabase) { await supabase.from('sessions').delete().eq('token', token); return; }
   writeSessionsLocal(readSessionsLocal().filter((s) => s.token !== token));
 }
-let productsCache: { at: number; items: Product[] } | null = null;
-const PRODUCTS_CACHE_MS = 30_000;
+// Warm cache with safe defaults so cold starts never block on Neon.
+let productsCache: { at: number; items: Product[] } | null = { at: 0, items: defaultProducts() };
+const PRODUCTS_CACHE_MS = 60_000;
 
 async function getProductById(id: string): Promise<Product | null> {
   const cached = productsCache?.items.find((p) => p.id === id);
