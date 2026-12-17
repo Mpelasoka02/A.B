@@ -217,8 +217,9 @@ function defaultProducts(): Product[] {
 function clean(value: unknown, max = 200): string { return String(value ?? '').trim().slice(0, max); }
 
 // Product images are stored inline as data URLs. Large images make /api/products
-// huge and slow, so normalize them to small JPEGs on the server.
-const MAX_IMAGE_CHARS = 220000; // ~165 KB binary after base64 decode
+// huge and slow, so normalize them to small JPEGs on the server and serve them
+// through a dedicated image endpoint instead of inlining bytes in JSON.
+const MAX_IMAGE_CHARS = 120000; // ~90 KB binary after base64 decode
 const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop';
 async function optimizeImageUrl(input: string): Promise<string> {
   const value = String(input || '').trim();
@@ -230,18 +231,21 @@ async function optimizeImageUrl(input: string): Promise<string> {
     const bytes = Buffer.from(match[1], 'base64');
     if (!bytes.length) return value;
     const sharp = await getSharp();
-    if (!sharp) return value;
+    if (!sharp) {
+      // No sharp available: keep original only if it's not absurdly large.
+      return value.length <= 350000 ? value : FALLBACK_IMAGE;
+    }
     const out = await sharp(bytes, { failOn: 'error' })
       .rotate()
-      .resize({ width: 800, height: 800, fit: 'inside', withoutEnlargement: true })
+      .resize({ width: 720, height: 720, fit: 'inside', withoutEnlargement: true })
       .flatten({ background: '#ffffff' })
-      .jpeg({ quality: 72, mozjpeg: true })
+      .jpeg({ quality: 68, mozjpeg: true })
       .toBuffer();
     const optimized = `data:image/jpeg;base64,${out.toString('base64')}`;
     return optimized.length < value.length ? optimized : value;
   } catch (e) {
     console.error('Image optimization failed for an upload; keeping original:', e);
-    return value;
+    return value.length <= 350000 ? value : FALLBACK_IMAGE;
   }
 }
 function normalizeEmail(email: string): string { return clean(email, 120).toLowerCase(); }
@@ -268,6 +272,14 @@ function mapOrder(row: any): Order {
 }
 function mapProduct(row: any): Product {
   return { id: row.id, createdAt: row.created_at || row.createdAt, name: row.name, category: row.category, price: row.price, image: row.image || '', description: row.description || '', note: row.note || '', featured: !!row.featured };
+}
+function productImageUrl(product: Product): string {
+  const img = String(product.image || '').trim();
+  if (img.startsWith('data:image/')) return `/api/products/${encodeURIComponent(product.id)}/image`;
+  return img || FALLBACK_IMAGE;
+}
+function publicProduct(product: Product): Product {
+  return { ...product, image: productImageUrl(product) };
 }
 
 /* Local store helpers */
@@ -361,6 +373,18 @@ async function deleteSession(token: string): Promise<void> {
   if (useSupabase && supabase) { await supabase.from('sessions').delete().eq('token', token); return; }
   writeSessionsLocal(readSessionsLocal().filter((s) => s.token !== token));
 }
+async function getProductById(id: string): Promise<Product | null> {
+  if (useNeon && sql) {
+    const rows = await sql`select * from products where id=${id} limit 1`;
+    return rows[0] ? mapProduct(rows[0]) : null;
+  }
+  if (useSupabase && supabase) {
+    const { data } = await supabase.from('products').select('*').eq('id', id).maybeSingle();
+    return data ? mapProduct(data) : null;
+  }
+  return readProductsLocal().find((p) => p.id === id) || null;
+}
+
 async function listProducts(): Promise<Product[]> {
   if (useNeon && sql) {
     try {
@@ -564,8 +588,48 @@ app.post('/api/auth/signout', async (req, res) => {
   catch (e) { console.error(e); return res.status(500).json({ message: 'Could not sign out.' }); }
 });
 
+// Safe diagnostic: reports store state without exposing credentials.
+app.get('/api/health', async (_req, res) => {
+  const info: Record<string, unknown> = {
+    ok: true,
+    store: useNeon ? 'neon' : useSupabase ? 'supabase' : 'local',
+    databaseConfigured: !!DATABASE_URL,
+    databaseFormatValid: /^postgres(ql)?:\/\//i.test(DATABASE_URL),
+  };
+  if (sql) {
+    try { await sql`select 1`; info['neonReachable'] = true; }
+    catch (e: any) { info['neonReachable'] = false; info['neonError'] = String(e?.message || e).slice(0, 200); }
+  }
+  try { info['products'] = (await listProducts()).length; } catch { info['products'] = -1; }
+  return res.json(info);
+});
+
+// Serve inline data-URL images as real image responses so browsers can cache
+// and decode them efficiently (instead of embedding huge base64 in JSON).
+app.get('/api/products/:id/image', async (req, res) => {
+  try {
+    const id = String(req.params['id'] || '');
+    const product = await getProductById(id);
+    if (!product) return res.status(404).end();
+    const value = String(product.image || '').trim();
+    if (!value.startsWith('data:image/')) {
+      return res.redirect(302, value || FALLBACK_IMAGE);
+    }
+    const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]*)$/.exec(value);
+    if (!match) return res.redirect(302, FALLBACK_IMAGE);
+    const bytes = Buffer.from(match[2], 'base64');
+    res.setHeader('Content-Type', match[1]);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return res.status(200).send(bytes);
+  } catch (e) { console.error(e); return res.status(500).end(); }
+});
+
 app.get('/api/products', async (_req, res) => {
-  try { const products = await listProducts(); return res.json({ products }); }
+  try {
+    const products = (await listProducts()).map(publicProduct);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ products });
+  }
   catch (e) { console.error(e); return res.status(500).json({ message: 'Could not load products.' }); }
 });
 app.post('/api/products', async (req, res) => {
@@ -581,7 +645,7 @@ app.post('/api/products', async (req, res) => {
     const note = clean(body['note'], 60);
     if (!name || !price) return res.status(400).json({ message: 'Product name and price are required.' });
     const product = await createProduct({ name, category, price, image: image || FALLBACK_IMAGE, description: description || name, note: note || 'Available', featured: true });
-    return res.status(201).json({ ok: true, product });
+    return res.status(201).json({ ok: true, product: publicProduct(product) });
   } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not add product.' }); }
 });
 app.delete('/api/products/:id', async (req, res) => {
