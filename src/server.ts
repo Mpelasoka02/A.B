@@ -391,20 +391,23 @@ const PRODUCTS_CACHE_MS = 30_000;
 async function getProductById(id: string): Promise<Product | null> {
   const cached = productsCache?.items.find((p) => p.id === id);
   if (cached) return cached;
+  const local = readProductsLocal().find((p) => p.id === id) || defaultProducts().find((p) => p.id === id) || null;
   if (useNeon && sql) {
     try {
-      const rows = await withTimeout(sql`select * from products where id=${id} limit 1`, 2500, 'Neon product lookup') as any[];
-      return rows[0] ? mapProduct(rows[0]) : null;
+      const rows = await withTimeout(sql`select * from products where id=${id} limit 1`, 1500, 'Neon product lookup') as any[];
+      return rows[0] ? mapProduct(rows[0]) : local;
     } catch (e) {
       console.error('Could not read product from Neon:', e);
-      return readProductsLocal().find((p) => p.id === id) || defaultProducts().find((p) => p.id === id) || null;
+      return local;
     }
   }
   if (useSupabase && supabase) {
-    const { data } = await supabase.from('products').select('*').eq('id', id).maybeSingle();
-    return data ? mapProduct(data) : null;
+    try {
+      const { data } = await supabase.from('products').select('*').eq('id', id).maybeSingle();
+      return data ? mapProduct(data) : local;
+    } catch { return local; }
   }
-  return readProductsLocal().find((p) => p.id === id) || null;
+  return local;
 }
 
 async function listProducts(): Promise<Product[]> {
@@ -642,7 +645,12 @@ app.get('/api/health', async (_req, res) => {
 app.get('/api/products/:id/image', async (req, res) => {
   try {
     const id = String(req.params['id'] || '');
-    const product = await getProductById(id);
+    // Fast path: use cache/local/default first so images never block on Neon.
+    const cached = productsCache?.items.find((p) => p.id === id)
+      || readProductsLocal().find((p) => p.id === id)
+      || defaultProducts().find((p) => p.id === id)
+      || null;
+    const product = cached || await getProductById(id);
     if (!product) return res.redirect(302, FALLBACK_IMAGE);
     const value = String(product.image || '').trim();
     if (!value) return res.redirect(302, FALLBACK_IMAGE);
@@ -658,12 +666,16 @@ app.get('/api/products/:id/image', async (req, res) => {
       const sharp = await getSharp();
       if (sharp) {
         try {
-          bytes = await sharp(bytes, { failOn: 'error' })
-            .rotate()
-            .resize({ width: 720, height: 720, fit: 'inside', withoutEnlargement: true })
-            .flatten({ background: '#ffffff' })
-            .jpeg({ quality: 68, mozjpeg: true })
-            .toBuffer();
+          bytes = await withTimeout(
+            sharp(bytes, { failOn: 'error' })
+              .rotate()
+              .resize({ width: 720, height: 720, fit: 'inside', withoutEnlargement: true })
+              .flatten({ background: '#ffffff' })
+              .jpeg({ quality: 68, mozjpeg: true })
+              .toBuffer(),
+            4000,
+            'image optimize'
+          );
           contentType = 'image/jpeg';
           // Persist optimized copy when possible (best effort).
           const dataUrl = `data:image/jpeg;base64,${bytes.toString('base64')}`;
