@@ -112,6 +112,7 @@
                 <input type="checkbox" [checked]="allVisibleSelected()" (change)="toggleSelectAllVisible($any($event.target).checked)" aria-label="Select all shown orders" />
                 <span>Select all</span>
               </label>
+              <span class="selected-count muted-count">{{ filteredOrders().length }} order(s)</span>
               @if (selectedCount() > 0) {
                 <span class="selected-count">{{ selectedCount() }} selected</span>
                 <button type="button" class="admin-btn admin-btn-sm admin-btn-danger" (click)="deleteSelectedOrders()">Delete selected</button>
@@ -180,12 +181,16 @@
                 @for (group of groupedOrders(); track group.key) {
                   <article class="order-group">
                     <div class="order-group-head">
-                      <div>
-                        <div class="order-name-row">
-                          <h3 class="order-name">{{ group.customerName }}</h3>
+                      <div class="order-group-main">
+                        <div class="order-avatar" aria-hidden="true">{{ group.customerName.slice(0,1) || 'C' }}</div>
+                        <div>
+                          <div class="order-name-row">
+                            <h3 class="order-name">{{ group.customerName }}</h3>
+                            <span class="status-badge status-{{groupStatus(group)}}">{{ statusLabel(groupStatus(group)) }}</span>
+                          </div>
+                          <p class="order-meta order-contact-line">{{ group.phone }}@if (group.email) { <span> · {{ group.email }}</span> }</p>
+                          <p class="order-meta">{{ group.orders.length }} order(s) · {{ group.itemCount }} item(s) · Latest {{ group.latestAt | date:'mediumDate' }}</p>
                         </div>
-                        <p class="order-meta">{{ group.phone }}@if (group.email) { <span> · {{ group.email }}</span> }</p>
-                        <p class="order-meta">{{ group.orders.length }} order(s) · {{ group.itemCount }} item(s)</p>
                       </div>
                       <div class="order-group-total">
                         <span class="order-label">Customer total</span>
@@ -195,71 +200,109 @@
 
                     <div class="group-orders">
                       @for (order of group.orders; track order.id) {
-                        <div class="order-card order-card-inner">
-                          <div class="order-top">
-                            <div class="order-top-left">
-                              <label class="order-select">
-                                <input type="checkbox" [checked]="isSelected(order.id)" (change)="toggleSelected(order.id, $any($event.target).checked)" [attr.aria-label]="'Select order ' + order.id.slice(0,8)" />
-                              </label>
-                              <div>
+                        <div class="order-card order-card-inner" [class.is-expanded]="isExpanded(order.id)">
+                          <div class="order-row-top">
+                            <label class="order-select">
+                              <input type="checkbox" [checked]="isSelected(order.id)" (change)="toggleSelected(order.id, $any($event.target).checked)" [attr.aria-label]="'Select order ' + order.id.slice(0,8)" />
+                            </label>
+
+                            <div class="order-row-main">
+                              <div class="order-row-meta">
                                 <div class="order-name-row">
-                                  <span class="order-ref">Ref: {{ order.id.slice(0,8).toUpperCase() }}</span>
+                                  <span class="order-ref">#{{ order.id.slice(0,8).toUpperCase() }}</span>
                                   <span class="status-badge status-{{order.status}}">{{ statusLabel(order.status) }}</span>
+                                  <span class="order-chip">{{ order.deliveryMethod }}</span>
                                 </div>
-                                <p class="order-meta">{{ order.createdAt | date:'medium' }} · {{ order.deliveryMethod }}@if (order.address) { <span> · {{ order.address }}</span> }</p>
+                                <p class="order-meta">{{ order.createdAt | date:'medium' }}</p>
+                                <p class="order-product-summary">
+                                  @for (item of order.items; track item.name + $index; let last = $last) {
+                                    <span>{{ item.qty }}x {{ item.name }}@if (!last) {, }</span>
+                                  }
+                                </p>
+                                @if (order.address) { <p class="order-meta order-address">{{ order.address }}</p> }
                               </div>
-                            </div>
-                            <div class="order-actions">
-                              <a class="admin-btn admin-btn-sm admin-btn-whatsapp" [href]="waLink(order)" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-                              <a class="admin-btn admin-btn-sm admin-btn-ghost" [href]="'tel:' + order.phone">Call</a>
+
+                              <div class="order-row-side">
+                                <div class="order-total order-total-compact">
+                                  <span class="order-label">Total</span>
+                                  <span class="order-total-value">{{ order.total ? formatMoney(order.total) : '-' }}</span>
+                                </div>
+                                <div class="order-actions order-actions-compact">
+                                  <a class="admin-btn admin-btn-sm admin-btn-whatsapp" [href]="waLink(order)" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                                  <a class="admin-btn admin-btn-sm admin-btn-ghost" [href]="'tel:' + order.phone">Call</a>
+                                  <button type="button" class="admin-btn admin-btn-sm admin-btn-ghost" (click)="toggleOrderDetails(order.id)">
+                                    {{ isExpanded(order.id) ? 'Hide details' : 'View details' }}
+                                  </button>
+                                </div>
+                              </div>
                             </div>
                           </div>
 
-                          <div class="order-items">
-                            @for (item of order.items; track item.name + $index) {
-                              <div class="order-item">
-                                <div class="order-item-media">
-                                  @if (item.image) {
-                                    <img [src]="item.image" [alt]="item.name" loading="lazy" />
-                                  } @else {
-                                    <div class="order-item-placeholder">No image</div>
-                                  }
-                                </div>
-                                <div class="order-item-body">
-                                  <div class="order-item-name">{{ item.name }}</div>
-                                  <div class="order-item-meta">Qty: {{ item.qty }}@if (item.price) { <span> · {{ item.price }}</span> }</div>
-                                </div>
-                                <div class="order-item-total">
-                                  @if (item.lineTotal) { {{ formatMoney(item.lineTotal) }} }
-                                </div>
+                          <div class="order-thumb-row" aria-label="Order items preview">
+                            @for (item of order.items.slice(0, 4); track item.name + $index) {
+                              <div class="order-thumb">
+                                @if (item.image) {
+                                  <img [src]="item.image" [alt]="item.name" loading="lazy" />
+                                } @else {
+                                  <span class="order-thumb-fallback">{{ item.qty }}x</span>
+                                }
                               </div>
+                            }
+                            @if (order.items.length > 4) {
+                              <div class="order-thumb order-thumb-more">+{{ order.items.length - 4 }}</div>
                             }
                           </div>
 
-                          <div class="order-summary-row">
-                            <div class="order-summary-meta">
-                              @if (order.payment) { <span><strong>Payment:</strong> {{ order.payment }}</span> }
-                              @if (order.customerNote) { <span><strong>Note:</strong> {{ order.customerNote }}</span> }
-                              @if (!order.payment && !order.customerNote && order.note && order.items.length === 1 && !order.items[0].image) { <span><strong>Note:</strong> {{ order.note }}</span> }
-                            </div>
-                            <div class="order-total">
-                              <span class="order-label">Order total</span>
-                              <span class="order-total-value">{{ order.total ? formatMoney(order.total) : '—' }}</span>
-                            </div>
-                          </div>
+                          @if (isExpanded(order.id)) {
+                            <div class="order-details">
+                              <div class="order-items">
+                                @for (item of order.items; track item.name + $index) {
+                                  <div class="order-item">
+                                    <div class="order-item-media">
+                                      @if (item.image) {
+                                        <img [src]="item.image" [alt]="item.name" loading="lazy" />
+                                      } @else {
+                                        <div class="order-item-placeholder">No image</div>
+                                      }
+                                    </div>
+                                    <div class="order-item-body">
+                                      <div class="order-item-name">{{ item.name }}</div>
+                                      <div class="order-item-meta">Qty: {{ item.qty }}@if (item.price) { <span> · {{ item.price }}</span> }</div>
+                                    </div>
+                                    <div class="order-item-total">
+                                      @if (item.lineTotal) { {{ formatMoney(item.lineTotal) }} }
+                                    </div>
+                                  </div>
+                                }
+                              </div>
 
-                          <div class="order-footer">
-                            <label class="status-select-wrap">
-                              <span class="order-label">Update status</span>
-                              <select class="admin-input admin-select" [value]="order.status" (change)="setStatus(order, $any($event.target).value)">
-                                <option value="new">New</option>
-                                <option value="contacted">Contacted</option>
-                                <option value="completed">Completed</option>
-                                <option value="cancelled">Cancelled</option>
-                              </select>
-                            </label>
-                            <button type="button" class="admin-btn admin-btn-sm admin-btn-danger" (click)="deleteOrder(order)">Delete</button>
-                          </div>
+                              <div class="order-summary-row">
+                                <div class="order-summary-meta">
+                                  @if (order.payment) { <span><strong>Payment:</strong> {{ order.payment }}</span> }
+                                  @if (order.customerNote) { <span><strong>Note:</strong> {{ order.customerNote }}</span> }
+                                  @if (!order.payment && !order.customerNote && order.note && order.items.length === 1 && !order.items[0].image) { <span><strong>Note:</strong> {{ order.note }}</span> }
+                                  @if (order.address) { <span><strong>Address:</strong> {{ order.address }}</span> }
+                                </div>
+                                <div class="order-total">
+                                  <span class="order-label">Order total</span>
+                                  <span class="order-total-value">{{ order.total ? formatMoney(order.total) : '-' }}</span>
+                                </div>
+                              </div>
+
+                              <div class="order-footer">
+                                <label class="status-select-wrap">
+                                  <span class="order-label">Update status</span>
+                                  <select class="admin-input admin-select" [value]="order.status" (change)="setStatus(order, $any($event.target).value)">
+                                    <option value="new">New</option>
+                                    <option value="contacted">Contacted</option>
+                                    <option value="completed">Completed</option>
+                                    <option value="cancelled">Cancelled</option>
+                                  </select>
+                                </label>
+                                <button type="button" class="admin-btn admin-btn-sm admin-btn-danger" (click)="deleteOrder(order)">Delete</button>
+                              </div>
+                            </div>
+                          }
                         </div>
                       }
                     </div>

@@ -647,11 +647,15 @@ app.get('/api/products/:id/image', async (req, res) => {
   try {
     const id = String(req.params['id'] || '');
     // Fast path: use cache/local/default first so images never block on Neon.
-    const cached = productsCache?.items.find((p) => p.id === id)
+    let product = productsCache?.items.find((p) => p.id === id)
       || readProductsLocal().find((p) => p.id === id)
       || defaultProducts().find((p) => p.id === id)
       || null;
-    const product = cached || await getProductById(id);
+    if (!product) {
+      // Populate cache from the product list (single timed DB call) then retry.
+      try { await listProducts(); } catch { /* ignore */ }
+      product = productsCache?.items.find((p) => p.id === id) || await getProductById(id);
+    }
     if (!product) return res.redirect(302, FALLBACK_IMAGE);
     const value = String(product.image || '').trim();
     if (!value) return res.redirect(302, FALLBACK_IMAGE);
@@ -767,24 +771,19 @@ app.use((req, res, next) => { angularApp.handle(req).then((response) => (respons
 async function start() {
   ensureStore();
   logStore();
-  try {
-    await ensureNeonSchema();
-  } catch (e) {
-    console.error('Neon schema setup failed:', e);
-  }
-  try {
-    await ensureAdminSeed();
-  } catch (e) {
-    console.error('Admin seed skipped:', e);
-  }
-  try {
-    await optimizeStoredImages();
-  } catch (e) {
-    console.error('Stored image optimization skipped:', e);
-  }
+  const init = async () => {
+    try { await withTimeout(ensureNeonSchema(), 4000, 'Neon schema'); } catch (e) { console.error('Neon schema setup failed:', e); }
+    try { await withTimeout(ensureAdminSeed(), 4000, 'Admin seed'); } catch (e) { console.error('Admin seed skipped:', e); }
+    try { await withTimeout(optimizeStoredImages(), 5000, 'Stored image optimization'); } catch (e) { console.error('Stored image optimization skipped:', e); }
+  };
+
   if (isMainModule(import.meta.url) || process.env['pm_id']) {
+    await init();
     const port = process.env['PORT'] || 4000;
     app.listen(port, (error) => { if (error) throw error; console.log(`Node Express server listening on http://localhost:${port}`); });
+  } else {
+    // Serverless: do not block cold start on DB setup/image migration.
+    void init();
   }
 }
 start().catch((e) => { console.error('Failed to start server', e); });

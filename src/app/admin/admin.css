@@ -221,3 +221,35 @@
 @media (max-width: 420px) {
   .collection-grid { grid-template-columns: 1fr; }
 }
+
+/* Professional order workspace */
+.muted-count { color:#7a7478; font-weight:600; }
+.order-group-main { display:flex; gap:14px; align-items:flex-start; }
+.order-avatar { width:42px; height:42px; border-radius:14px; background:#1f1a1d; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:16px; flex:0 0 auto; }
+.order-contact-line { font-weight:600; color:#4f4a4e; }
+.order-row-top { display:flex; gap:14px; align-items:flex-start; }
+.order-row-main { flex:1; min-width:0; display:flex; justify-content:space-between; gap:18px; align-items:flex-start; }
+.order-row-meta { min-width:0; flex:1; }
+.order-row-side { display:flex; gap:16px; align-items:flex-start; justify-content:flex-end; flex-wrap:wrap; }
+.order-chip { display:inline-flex; align-items:center; padding:5px 10px; border-radius:30px; background:#f3eff1; color:#5f595d; font-size:11px; font-weight:700; }
+.order-product-summary { margin:10px 0 0; font-size:14px; color:#2f2a2d; line-height:1.7; font-weight:600; }
+.order-address { margin-top:6px; }
+.order-total-compact .order-total-value { font-size:20px; }
+.order-actions-compact { justify-content:flex-end; }
+.order-thumb-row { display:flex; gap:10px; align-items:center; padding:0 0 0 34px; margin-top:-4px; flex-wrap:wrap; }
+.order-thumb { width:44px; height:44px; border-radius:12px; overflow:hidden; background:#f3eff1; border:1px solid #ece7ea; display:flex; align-items:center; justify-content:center; color:#7a7478; font-size:11px; font-weight:700; flex:0 0 auto; }
+.order-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+.order-thumb-more { background:#fff; color:#555; }
+.order-thumb-fallback { font-size:11px; }
+.order-details { margin-top:16px; padding-top:16px; border-top:1px solid #ece7ea; }
+.order-card.is-expanded { background:#fff; box-shadow:0 8px 24px rgba(20,20,40,.05); }
+.order-select { padding-top:4px; }
+@media (max-width: 900px) {
+  .order-row-main { flex-direction:column; }
+  .order-row-side { width:100%; justify-content:space-between; }
+}
+@media (max-width: 640px) {
+  .order-row-top { gap:10px; }
+  .order-thumb-row { padding-left:0; }
+  .order-avatar { width:36px; height:36px; border-radius:12px; }
+}

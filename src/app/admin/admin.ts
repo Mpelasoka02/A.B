@@ -95,6 +95,7 @@ export class Admin implements OnInit {
   protected readonly orderSaving = signal(false);
   protected readonly orderSaveError = signal('');
   protected readonly orderSaveSuccess = signal('');
+  protected readonly expandedOrderId = signal<string | null>(null);
   protected orderForm = {
     customerName: '',
     phone: '',
@@ -264,6 +265,14 @@ export class Admin implements OnInit {
     if (group.orders.some(o => o.status === 'contacted')) return 'contacted';
     if (group.orders.every(o => o.status === 'completed')) return 'completed';
     return group.orders[0]?.status || 'new';
+  }
+
+  protected toggleOrderDetails(id: string): void {
+    this.expandedOrderId.set(this.expandedOrderId() === id ? null : id);
+  }
+
+  protected isExpanded(id: string): boolean {
+    return this.expandedOrderId() === id;
   }
 
   protected count(status: OrderStatus): number {
