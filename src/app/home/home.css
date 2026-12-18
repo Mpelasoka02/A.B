@@ -440,6 +440,17 @@ button{ font:inherit; }
 .pay-number-label{ font-size:12px; font-weight:700; color:#f2c8d8; text-transform:uppercase; letter-spacing:.06em; }
 .pay-number-value{ font-size:24px; font-weight:800; letter-spacing:.02em; }
 
+/* Upcoming automatic payment notice */
+.pay-soon{
+  margin-top:14px; padding:12px 14px; border-radius:14px; border:1px dashed #f2b7cd;
+  background:#fffaf3; display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+  font-size:12.5px; line-height:1.5; color:#666;
+}
+.pay-soon-tag{
+  flex:none; padding:4px 9px; border-radius:20px; background:#111; color:#fff;
+  font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.08em;
+}
+
 @media (max-width: 800px){
   .product-modal{ grid-template-columns:1fr; inset:14px; max-height:calc(100vh - 28px); }
   .product-modal-media img{ min-height:260px; max-height:52vh; }
