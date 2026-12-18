@@ -44,16 +44,16 @@ body {
   overflow-x: hidden;
 }
 
-/* Company logo watermark on every page (shop, admin, confirmations). */
+/* Repeated small company logo watermark on every page (shop, admin, confirmations). */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
   background-image: url('/logo.jpg');
-  background-repeat: no-repeat;
-  background-position: right -40px bottom -40px;
-  background-size: min(42vw, 520px);
-  opacity: 0.04;
+  background-repeat: repeat;
+  background-position: 0 0;
+  background-size: 150px 150px;
+  opacity: 0.025;
   pointer-events: none;
   z-index: 0;
   filter: grayscale(100%);
