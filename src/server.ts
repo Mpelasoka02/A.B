@@ -7,7 +7,7 @@ import {
 import express from 'express';
 import { join } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac, createVerify } from 'node:crypto';
+import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { neon, NeonQueryFunction } from '@neondatabase/serverless';
 
@@ -66,43 +66,12 @@ interface Product {
   note: string;
   featured: boolean;
 }
-type PaymentStatus = 'pending' | 'success' | 'failed';
-interface PaymentRecord {
-  externalId: string;
-  orderId: string;
-  amount: number;
-  currency: string;
-  method: string;
-  provider: string;
-  phone: string;
-  status: PaymentStatus;
-  reference: string;
-  transactionId: string;
-  message: string;
-  createdAt: string;
-  updatedAt: string;
-}
 
 const dataDir = join(process.cwd(), 'data');
 const ordersFile = join(dataDir, 'orders.json');
 const usersFile = join(dataDir, 'users.json');
 const sessionsFile = join(dataDir, 'sessions.json');
 const productsFile = join(dataDir, 'products.json');
-const paymentsFile = join(dataDir, 'payments.json');
-
-/* AzamPay automatic mobile-money payments.
- * Credentials stay in environment variables; the browser never sees them. */
-const AZAMPAY_APP_NAME = String(process.env['AZAMPAY_APP_NAME'] || '').trim();
-const AZAMPAY_CLIENT_ID = String(process.env['AZAMPAY_CLIENT_ID'] || '').trim();
-const AZAMPAY_CLIENT_SECRET = String(process.env['AZAMPAY_CLIENT_SECRET'] || '').trim();
-const AZAMPAY_API_KEY = String(process.env['AZAMPAY_API_KEY'] || '').trim();
-const AZAMPAY_CALLBACK_PASSWORD = String(process.env['AZAMPAY_CALLBACK_PASSWORD'] || '').trim();
-const AZAMPAY_PUBLIC_KEY = String(process.env['AZAMPAY_PUBLIC_KEY'] || '').replace(/\\n/g, '\n').trim();
-const AZAMPAY_SANDBOX = String(process.env['AZAMPAY_ENV'] || 'sandbox').toLowerCase() !== 'production';
-const AZAMPAY_AUTH_BASE = String(process.env['AZAMPAY_AUTH_URL'] || (AZAMPAY_SANDBOX ? 'https://authenticator-sandbox.azampay.co.tz' : 'https://authenticator.azampay.co.tz')).replace(/\/$/, '');
-const AZAMPAY_CHECKOUT_BASE = String(process.env['AZAMPAY_CHECKOUT_URL'] || (AZAMPAY_SANDBOX ? 'https://sandbox.azampay.co.tz' : 'https://checkout.azampay.co.tz')).replace(/\/$/, '');
-const AZAMPAY_CONFIGURED = !!(AZAMPAY_APP_NAME && AZAMPAY_CLIENT_ID && AZAMPAY_CLIENT_SECRET && AZAMPAY_API_KEY);
-const AZAMPAY_PROVIDERS: Record<string, string> = { mixx: 'Tigo', airtel: 'Airtel', mpesa: 'Mpesa' };
 
 const DEFAULT_ADMIN_EMAIL = 'admin@abhair.com';
 const DEFAULT_ADMIN_PASSWORD = 'abhair2026';
@@ -190,7 +159,6 @@ function ensureStore(): void {
     if (!existsSync(usersFile)) writeFileSync(usersFile, '[]', 'utf8');
     if (!existsSync(sessionsFile)) writeFileSync(sessionsFile, '[]', 'utf8');
     if (!existsSync(productsFile)) writeFileSync(productsFile, JSON.stringify(defaultProducts(), null, 2), 'utf8');
-    if (!existsSync(paymentsFile)) writeFileSync(paymentsFile, '[]', 'utf8');
   } catch (e) {
     // Serverless file systems are often read-only; reads still work via the
     // bundled data folder, and sign-in uses credentials instead of this store.
@@ -244,21 +212,6 @@ async function ensureNeonSchema(): Promise<void> {
   )`;
   await sql`alter table orders add column if not exists size_length text not null default ''`;
   await sql`alter table orders add column if not exists color text not null default ''`;
-  await sql`create table if not exists payments (
-    external_id text primary key,
-    order_id text not null default '',
-    amount numeric not null default 0,
-    currency text not null default 'TZS',
-    method text not null default '',
-    provider text not null default '',
-    phone text not null default '',
-    status text not null default 'pending',
-    reference text not null default '',
-    transaction_id text not null default '',
-    message text not null default '',
-    created_at timestamptz not null default now(),
-    updated_at timestamptz not null default now()
-  )`;
 }
 function readJsonFile<T>(file: string, fallback: T): T { try { return JSON.parse(readFileSync(file, 'utf8')) as T; } catch { return fallback; } }
 function writeJsonFile(file: string, value: unknown): void { writeFileSync(file, JSON.stringify(value, null, 2), 'utf8'); }
@@ -332,23 +285,6 @@ function mapOrder(row: any): Order {
 function mapProduct(row: any): Product {
   return { id: row.id, createdAt: row.created_at || row.createdAt, name: row.name, category: row.category, price: row.price, image: row.image || '', description: row.description || '', note: row.note || '', featured: !!row.featured };
 }
-function mapPayment(row: any): PaymentRecord {
-  return {
-    externalId: row.external_id ?? row.externalId,
-    orderId: row.order_id ?? row.orderId ?? '',
-    amount: Number(row.amount) || 0,
-    currency: row.currency || 'TZS',
-    method: row.method || '',
-    provider: row.provider || '',
-    phone: row.phone || '',
-    status: (row.status || 'pending') as PaymentStatus,
-    reference: row.reference || '',
-    transactionId: row.transaction_id ?? row.transactionId ?? '',
-    message: row.message || '',
-    createdAt: row.created_at ?? row.createdAt,
-    updatedAt: row.updated_at ?? row.updatedAt,
-  };
-}
 function productImageUrl(product: Product): string {
   const img = String(product.image || '').trim();
   if (img.startsWith('data:image/')) return `/api/products/${encodeURIComponent(product.id)}/image`;
@@ -367,8 +303,6 @@ function readOrdersLocal(): Order[] { ensureStore(); const v = readJsonFile<unkn
 function writeOrdersLocal(o: Order[]) { ensureStore(); writeJsonFile(ordersFile, o); }
 function readProductsLocal(): Product[] { ensureStore(); const v = readJsonFile<unknown>(productsFile, []); if (!Array.isArray(v) || v.length === 0) { const d = defaultProducts(); writeJsonFile(productsFile, d); return d; } return v as Product[]; }
 function writeProductsLocal(p: Product[]) { ensureStore(); writeJsonFile(productsFile, p); }
-function readPaymentsLocal(): PaymentRecord[] { ensureStore(); const v = readJsonFile<unknown>(paymentsFile, []); return Array.isArray(v) ? (v as PaymentRecord[]) : []; }
-function writePaymentsLocal(p: PaymentRecord[]) { ensureStore(); writeJsonFile(paymentsFile, p); }
 
 /* Data access */
 async function getUserByEmail(email: string): Promise<User | null> {
@@ -608,183 +542,6 @@ async function deleteOrder(id: string): Promise<boolean> {
   const orders = readOrdersLocal(); const next = orders.filter((o) => o.id !== id); if (next.length === orders.length) return false; writeOrdersLocal(next); return true;
 }
 
-/* Payment records (used by the checkout status poller and the AzamPay callback). */
-async function savePayment(record: PaymentRecord): Promise<void> {
-  if (useNeon && sql) {
-    await sql`insert into payments (external_id, order_id, amount, currency, method, provider, phone, status, reference, transaction_id, message, created_at, updated_at)
-      values (${record.externalId}, ${record.orderId}, ${record.amount}, ${record.currency}, ${record.method}, ${record.provider}, ${record.phone}, ${record.status}, ${record.reference}, ${record.transactionId}, ${record.message}, ${record.createdAt}, ${record.updatedAt})
-      on conflict (external_id) do update set
-        order_id = excluded.order_id, amount = excluded.amount, currency = excluded.currency,
-        method = excluded.method, provider = excluded.provider, phone = excluded.phone,
-        status = excluded.status, reference = excluded.reference,
-        transaction_id = excluded.transaction_id, message = excluded.message,
-        updated_at = excluded.updated_at`;
-    return;
-  }
-  if (useSupabase && supabase) {
-    const { error } = await supabase.from('payments').upsert({
-      external_id: record.externalId, order_id: record.orderId, amount: record.amount,
-      currency: record.currency, method: record.method, provider: record.provider,
-      phone: record.phone, status: record.status, reference: record.reference,
-      transaction_id: record.transactionId, message: record.message,
-      created_at: record.createdAt, updated_at: record.updatedAt,
-    });
-    if (error) throw error;
-    return;
-  }
-  const list = readPaymentsLocal();
-  const index = list.findIndex((p) => p.externalId === record.externalId);
-  if (index >= 0) list[index] = record; else list.unshift(record);
-  writePaymentsLocal(list);
-}
-async function getPayment(externalId: string): Promise<PaymentRecord | null> {
-  if (!externalId) return null;
-  if (useNeon && sql) {
-    try {
-      const rows = await withTimeout(sql`select * from payments where external_id=${externalId} limit 1`, 2000, 'Neon payment lookup') as any[];
-      return rows[0] ? mapPayment(rows[0]) : null;
-    } catch (e) { console.error('Could not read payment from Neon:', e); return null; }
-  }
-  if (useSupabase && supabase) {
-    try {
-      const { data } = await supabase.from('payments').select('*').eq('external_id', externalId).maybeSingle();
-      return data ? mapPayment(data) : null;
-    } catch { return null; }
-  }
-  return readPaymentsLocal().find((p) => p.externalId === externalId) || null;
-}
-async function updateOrderNote(id: string, note: string): Promise<Order | null> {
-  if (!id) return null;
-  if (useNeon && sql) {
-    const rows = await sql`update orders set note=${note} where id=${id} returning *`;
-    return rows[0] ? mapOrder(rows[0]) : null;
-  }
-  if (useSupabase && supabase) {
-    const { data, error } = await supabase.from('orders').update({ note }).eq('id', id).select('*').maybeSingle();
-    if (error) throw error;
-    return data ? mapOrder(data) : null;
-  }
-  const orders = readOrdersLocal();
-  const order = orders.find((o) => o.id === id);
-  if (!order) return null;
-  order.note = note;
-  writeOrdersLocal(orders);
-  return order;
-}
-async function attachPaymentToOrder(orderId: string, payment: PaymentRecord): Promise<void> {
-  try {
-    const orders = await listOrders();
-    const order = orders.find((o) => o.id === orderId);
-    if (!order) return;
-    let note: Record<string, unknown> = {};
-    try {
-      const parsed = JSON.parse(order.note || '');
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) note = parsed as Record<string, unknown>;
-    } catch { note = { customerNote: order.note }; }
-    note['ab_payment'] = {
-      status: payment.status,
-      method: payment.method,
-      provider: payment.provider,
-      amount: payment.amount,
-      reference: payment.reference,
-      transactionId: payment.transactionId,
-      updatedAt: payment.updatedAt,
-    };
-    await updateOrderNote(orderId, JSON.stringify(note));
-  } catch (e) { console.error('Could not attach payment status to order:', e); }
-}
-
-/* AzamPay API helpers. Credentials never leave the server. */
-function normalizeMsisdn(value: string): string {
-  let digits = String(value || '').replace(/\D/g, '');
-  if (digits.startsWith('255')) return digits.slice(0, 12);
-  if (digits.startsWith('0')) digits = '255' + digits.slice(1);
-  else if (digits.length === 9) digits = '255' + digits;
-  return digits.slice(0, 12);
-}
-let azampayTokenCache: { token: string; expiresAt: number } | null = null;
-async function getAzampayToken(): Promise<string> {
-  if (azampayTokenCache && azampayTokenCache.expiresAt > Date.now() + 60_000) return azampayTokenCache.token;
-  const response = await withTimeout(
-    fetch(`${AZAMPAY_AUTH_BASE}/AppRegistration/GenerateToken`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ appName: AZAMPAY_APP_NAME, clientId: AZAMPAY_CLIENT_ID, clientSecret: AZAMPAY_CLIENT_SECRET }),
-    }),
-    10_000,
-    'AzamPay token'
-  );
-  const text = await response.text();
-  let json: any = null;
-  try { json = JSON.parse(text); } catch { /* handled below */ }
-  const token = json?.data?.accessToken || json?.accessToken || json?.token;
-  if (!response.ok || !token) throw new Error(String(json?.message || `AzamPay token request failed (${response.status})`).slice(0, 200));
-  const rawExpire = Number(json?.data?.expire || 0);
-  const expiresAt = rawExpire > Date.now() ? rawExpire : Date.now() + 50 * 60 * 1000;
-  azampayTokenCache = { token: String(token), expiresAt };
-  return azampayTokenCache.token;
-}
-let azampayPublicKeyCache = AZAMPAY_PUBLIC_KEY;
-async function verifyAzampayCallback(body: Record<string, unknown>): Promise<boolean> {
-  const signature = String(body['signature'] || '');
-  if (!signature) return false;
-  const signed = [
-    body['utilityref'], body['externalreference'], body['transactionstatus'], body['operator'],
-  ].map((v) => String(v ?? '')).join('');
-  if (!azampayPublicKeyCache) {
-    try {
-      const token = await getAzampayToken();
-      const response = await withTimeout(
-        fetch(`${AZAMPAY_CHECKOUT_BASE}/azampay/v1/public-key?format=Pem`, {
-          headers: { Authorization: `Bearer ${token}`, 'X-API-Key': AZAMPAY_API_KEY },
-        }),
-        10_000,
-        'AzamPay public key'
-      );
-      const json: any = await response.json();
-      if (json?.publicKey) azampayPublicKeyCache = String(json.publicKey).replace(/\\n/g, '\n');
-    } catch (e) { console.error('Could not fetch AzamPay public key:', e); }
-  }
-  // Without a key we can only trust callbacks in sandbox; production must verify.
-  if (!azampayPublicKeyCache) return AZAMPAY_SANDBOX;
-  try {
-    return createVerify('SHA256').update(signed, 'utf8').end().verify(azampayPublicKeyCache, signature, 'base64');
-  } catch (e) {
-    console.error('AzamPay callback signature check failed:', e);
-    return false;
-  }
-}
-async function callAzampayCheckout(input: { phone: string; amount: number; provider: string; externalId: string; orderId: string; customerName: string }): Promise<any> {
-  const token = await getAzampayToken();
-  const response = await withTimeout(
-    fetch(`${AZAMPAY_CHECKOUT_BASE}/azampay/mno/checkout`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`,
-        'X-API-Key': AZAMPAY_API_KEY,
-      },
-      body: JSON.stringify({
-        accountNumber: input.phone,
-        amount: Math.round(input.amount),
-        currency: 'TZS',
-        externalId: input.externalId,
-        provider: input.provider,
-        additionalProperties: { orderId: input.orderId, customerName: input.customerName },
-      }),
-    }),
-    15_000,
-    'AzamPay checkout'
-  );
-  const text = await response.text();
-  let json: any = null;
-  try { json = JSON.parse(text); } catch { /* handled below */ }
-  if (!response.ok || json?.success === false) {
-    throw new Error(String(json?.message || `AzamPay checkout failed (${response.status})`).slice(0, 200));
-  }
-  return json || {};
-}
-
 async function getAuthUser(req: express.Request): Promise<User | null> {
   const header = req.header('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
@@ -801,24 +558,6 @@ async function requireAdmin(req: express.Request, res: express.Response): Promis
 }
 
 /* Routes */
-type OrderInput = Omit<Order, 'id' | 'createdAt' | 'status'>;
-function parseOrderInput(body: Record<string, unknown>): { input?: OrderInput; error?: string } {
-  const customerName = clean(body['customerName'], 100);
-  const phone = clean(body['phone'], 40);
-  const email = clean(body['email'], 120);
-  const product = clean(body['product'], 120);
-  const deliveryMethod = clean(body['deliveryMethod'], 40) || 'Pickup';
-  const address = clean(body['address'], 300);
-  const note = clean(body['note'], 20000);
-  const sizeLength = clean(body['sizeLength'], 120);
-  const color = clean(body['color'], 120);
-  const quantityRaw = Number(body['quantity'] ?? 1);
-  const quantity = Number.isFinite(quantityRaw) ? Math.min(99, Math.max(1, Math.floor(quantityRaw))) : 1;
-  if (!customerName || !phone || !product) return { error: 'Name, phone number, and product are required.' };
-  if (deliveryMethod.toLowerCase() === 'delivery' && !address) return { error: 'Please provide a delivery address.' };
-  return { input: { customerName, phone, email, product, deliveryMethod, address, note, sizeLength, color, quantity, userId: null } };
-}
-
 app.post('/api/auth/signup', async (req, res) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -893,8 +632,6 @@ app.get('/api/health', async (_req, res) => {
     store: useNeon ? 'neon' : useSupabase ? 'supabase' : 'local',
     databaseConfigured: !!DATABASE_URL,
     databaseFormatValid: /^postgres(ql)?:\/\//i.test(DATABASE_URL),
-    azampayConfigured: AZAMPAY_CONFIGURED,
-    azampayEnvironment: AZAMPAY_SANDBOX ? 'sandbox' : 'production',
   };
   if (sql) {
     try { await sql`select 1`; info['neonReachable'] = true; }
@@ -990,9 +727,20 @@ app.post('/api/orders', async (req, res) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const authUser = await getAuthUser(req);
-    const parsed = parseOrderInput(body);
-    if (parsed.error || !parsed.input) return res.status(400).json({ message: parsed.error || 'Invalid order.' });
-    const order = await createOrder({ ...parsed.input, userId: authUser?.id || null });
+    const customerName = clean(body['customerName'], 100);
+    const phone = clean(body['phone'], 40);
+    const email = clean(body['email'], 120);
+    const product = clean(body['product'], 120);
+    const deliveryMethod = clean(body['deliveryMethod'], 40) || 'Pickup';
+    const address = clean(body['address'], 300);
+    const note = clean(body['note'], 20000);
+    const sizeLength = clean(body['sizeLength'], 120);
+    const color = clean(body['color'], 120);
+    const quantityRaw = Number(body['quantity'] ?? 1);
+    const quantity = Number.isFinite(quantityRaw) ? Math.min(99, Math.max(1, Math.floor(quantityRaw))) : 1;
+    if (!customerName || !phone || !product) return res.status(400).json({ message: 'Name, phone number, and product are required.' });
+    if (deliveryMethod.toLowerCase() === 'delivery' && !address) return res.status(400).json({ message: 'Please provide a delivery address.' });
+    const order = await createOrder({ customerName, phone, email, deliveryMethod, address, product, quantity, sizeLength, color, note, userId: authUser?.id || null });
     return res.status(201).json({ ok: true, orderId: order.id, order });
   } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not place order.' }); }
 });
@@ -1015,119 +763,6 @@ app.patch('/api/orders/:id', async (req, res) => {
 app.delete('/api/orders/:id', async (req, res) => {
   try { if (!await requireAdmin(req, res)) return; const ok = await deleteOrder(String(req.params['id'] || '')); if (!ok) return res.status(404).json({ message: 'Order not found.' }); return res.json({ ok: true }); }
   catch (e) { console.error(e); return res.status(500).json({ message: 'Could not delete order.' }); }
-});
-
-/* AzamPay automatic payment */
-app.get('/api/payments/azampay/config', (_req, res) => {
-  return res.json({ enabled: AZAMPAY_CONFIGURED, sandbox: AZAMPAY_SANDBOX, methods: Object.keys(AZAMPAY_PROVIDERS) });
-});
-
-app.post('/api/payments/azampay/checkout', async (req, res) => {
-  try {
-    if (!AZAMPAY_CONFIGURED) return res.status(503).json({ message: 'AzamPay payments are not configured yet. Please use manual payment.' });
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const method = clean(body['method'], 20).toLowerCase();
-    const provider = AZAMPAY_PROVIDERS[method];
-    if (!provider) return res.status(400).json({ message: 'Choose Mixx, Airtel Money, or M-Pesa for automatic payment.' });
-    const amount = Number(body['amount']);
-    if (!Number.isFinite(amount) || amount < 100 || amount > 5_000_000) {
-      return res.status(400).json({ message: 'Invalid payment amount.' });
-    }
-    const parsed = parseOrderInput(body);
-    if (parsed.error || !parsed.input) return res.status(400).json({ message: parsed.error || 'Invalid order.' });
-    const phone = normalizeMsisdn(parsed.input.phone);
-    if (phone.length < 12) return res.status(400).json({ message: 'Please enter a valid phone number for payment.' });
-
-    const authUser = await getAuthUser(req);
-    let orderId = clean(body['orderId'], 80);
-    if (!orderId) {
-      const order = await createOrder({ ...parsed.input, userId: authUser?.id || null });
-      orderId = order.id;
-    }
-    const externalId = orderId || `ab-${randomUUID()}`;
-    const now = new Date().toISOString();
-    const record: PaymentRecord = {
-      externalId, orderId, amount: Math.round(amount), currency: 'TZS', method, provider, phone,
-      status: 'pending', reference: '', transactionId: '',
-      message: 'Payment request sent. Check your phone.', createdAt: now, updatedAt: now,
-    };
-    await savePayment(record);
-
-    try {
-      const response = await callAzampayCheckout({
-        phone, amount, provider, externalId, orderId, customerName: parsed.input.customerName,
-      });
-      const transactionId = String(response?.transactionId || '');
-      const updated: PaymentRecord = {
-        ...record, status: 'pending', transactionId, reference: transactionId,
-        message: String(response?.message || 'Payment request sent. Check your phone and enter your PIN.').slice(0, 200),
-        updatedAt: new Date().toISOString(),
-      };
-      await savePayment(updated);
-      await attachPaymentToOrder(orderId, updated);
-      return res.json({ ok: true, externalId, orderId, transactionId, message: updated.message });
-    } catch (e: any) {
-      const failed: PaymentRecord = {
-        ...record, status: 'failed', message: String(e?.message || e).slice(0, 200), updatedAt: new Date().toISOString(),
-      };
-      await savePayment(failed);
-      await attachPaymentToOrder(orderId, failed);
-      return res.status(502).json({ message: failed.message });
-    }
-  } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not start payment.' }); }
-});
-
-app.get('/api/payments/azampay/status', async (req, res) => {
-  try {
-    const externalId = clean(String(req.query['externalId'] || ''), 128);
-    if (!externalId) return res.status(400).json({ message: 'Payment reference is required.' });
-    const payment = await getPayment(externalId);
-    if (!payment) return res.status(404).json({ message: 'Payment not found.' });
-    return res.json({
-      status: payment.status, orderId: payment.orderId, amount: payment.amount,
-      reference: payment.reference, message: payment.message, updatedAt: payment.updatedAt,
-    });
-  } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not check payment status.' }); }
-});
-
-// AzamPay posts the final transaction result here. Register this URL on your
-// AzamPay app (sandbox portal / production customer care):
-// https://<your-domain>/api/payments/azampay/callback
-app.post('/api/payments/azampay/callback', async (req, res) => {
-  try {
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    if (!await verifyAzampayCallback(body)) return res.status(401).json({ ok: false, message: 'Invalid callback signature.' });
-    const callbackPassword = clean(body['password'], 120);
-    if (AZAMPAY_CALLBACK_PASSWORD && callbackPassword && callbackPassword !== AZAMPAY_CALLBACK_PASSWORD) {
-      return res.status(401).json({ ok: false, message: 'Invalid callback credentials.' });
-    }
-    const references = [body['utilityref'], body['externalreference'], body['reference']]
-      .map((v) => clean(v, 128)).filter(Boolean);
-    let payment: PaymentRecord | null = null;
-    for (const ref of references) {
-      payment = await getPayment(ref);
-      if (payment) break;
-    }
-    if (!payment) {
-      // Acknowledge unknown callbacks so AzamPay stops retrying.
-      console.warn('AzamPay callback received for an unknown reference:', references.join(', '));
-      return res.json({ ok: true });
-    }
-    const rawStatus = String(body['transactionstatus'] || '').toLowerCase();
-    const status: PaymentStatus = rawStatus === 'success' ? 'success'
-      : rawStatus === 'failed' || rawStatus === 'failure' ? 'failed' : 'pending';
-    const updated: PaymentRecord = {
-      ...payment,
-      status,
-      reference: clean(body['mnoreference'] || body['reference'] || payment.reference, 120),
-      transactionId: clean(body['transid'] || body['externalreference'] || payment.transactionId, 120),
-      message: clean(body['message'], 200) || payment.message,
-      updatedAt: new Date().toISOString(),
-    };
-    await savePayment(updated);
-    await attachPaymentToOrder(payment.orderId, updated);
-    return res.json({ ok: true });
-  } catch (e) { console.error('AzamPay callback error:', e); return res.status(500).json({ ok: false }); }
 });
 
 app.use(express.static(browserDistFolder, { maxAge: '1y', index: false, redirect: false }));

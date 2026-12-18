@@ -211,7 +211,6 @@
                                 <div class="order-name-row">
                                   <span class="order-ref">#{{ order.id.slice(0,8).toUpperCase() }}</span>
                                   <span class="status-badge status-{{order.status}}">{{ statusLabel(order.status) }}</span>
-                                  @if (order.paymentStatus) { <span class="status-badge pay-status-{{order.paymentStatus}}">{{ paymentStatusLabel(order.paymentStatus) }}</span> }
                                   <span class="order-chip">{{ order.deliveryMethod }}</span>
                                 </div>
                                 <p class="order-meta">{{ order.createdAt | date:'medium' }}</p>
@@ -280,7 +279,6 @@
                               <div class="order-summary-row">
                                 <div class="order-summary-meta">
                                   @if (order.payment) { <span><strong>Payment:</strong> {{ order.payment }}</span> }
-                                  @if (order.paymentRef) { <span><strong>Payment ref:</strong> {{ order.paymentRef }}</span> }
                                   @if (order.customerNote) { <span><strong>Note:</strong> {{ order.customerNote }}</span> }
                                   @if (!order.payment && !order.customerNote && order.note && order.items.length === 1 && !order.items[0].image) { <span><strong>Note:</strong> {{ order.note }}</span> }
                                   @if (order.address) { <span><strong>Address:</strong> {{ order.address }}</span> }

@@ -148,9 +148,6 @@
 .status-contacted { background: #fff8e8; color: #a06800; }
 .status-completed { background: #effaf3; color: #237a4d; }
 .status-cancelled { background: #f7f4f5; color: #777; }
-.pay-status-success { background: #e7f7ee; color: #1d7a4a; }
-.pay-status-pending { background: #fff7e5; color: #966000; }
-.pay-status-failed { background: #ffecef; color: #b32745; }
 .order-label { display: block; font-size: 11px; font-weight: 800; color: #8a8488; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 5px; }
 
 .order-ref { font-size: 12px; font-weight: 800; color: #6b6569; letter-spacing: .04em; text-transform: uppercase; }
