@@ -40,28 +40,14 @@ body {
   font-size: 16px;
   line-height: 1.7;
   color: var(--ink);
-  background: #faf7f9;
+  /* Small faded logo only at the bottom-right; no overlay, so it never blocks the UI. */
+  background: #faf7f9 url('/logo-watermark.png') no-repeat right -12px bottom -12px;
+  background-size: 220px 220px;
+  background-attachment: fixed;
   overflow-x: hidden;
 }
 
-/* Repeated small company logo watermark on every page (shop, admin, confirmations). */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  background-image: url('/logo.jpg');
-  background-repeat: repeat;
-  background-position: 0 0;
-  background-size: 150px 150px;
-  opacity: 0.025;
-  pointer-events: none;
-  z-index: 0;
-  filter: grayscale(100%);
-}
-
 app-root {
-  position: relative;
-  z-index: 1;
   display: block;
   min-height: 100vh;
 }
