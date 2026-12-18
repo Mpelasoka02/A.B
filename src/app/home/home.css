@@ -440,6 +440,23 @@ button{ font:inherit; }
 .pay-number-label{ font-size:12px; font-weight:700; color:#f2c8d8; text-transform:uppercase; letter-spacing:.06em; }
 .pay-number-value{ font-size:24px; font-weight:800; letter-spacing:.02em; }
 
+/* AzamPay automatic payment */
+.azampay-box{
+  margin-top:14px; padding:16px 18px; border-radius:16px; border:1.5px solid #f2b7cd;
+  background:linear-gradient(135deg,#fff7fa,#fff); display:flex; flex-direction:column; gap:10px;
+}
+.azampay-head{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.azampay-head strong{ font-size:14px; color:#1c1c24; }
+.azampay-mark{
+  background:#111; color:#fff; font-size:12px; font-weight:800; padding:5px 9px; border-radius:8px; letter-spacing:.01em;
+}
+.azampay-box p{ margin:0; font-size:12.5px; line-height:1.6; color:#666; }
+.azampay-box .btn-brand{ width:100%; margin-top:2px; }
+.azampay-status{ font-size:12.5px !important; font-weight:700; }
+.azampay-status.waiting{ color:#a06800 !important; }
+.azampay-status.paid{ color:#237a4d !important; }
+.azampay-status.failed{ color:#c0334d !important; }
+
 @media (max-width: 800px){
   .product-modal{ grid-template-columns:1fr; inset:14px; max-height:calc(100vh - 28px); }
   .product-modal-media img{ min-height:260px; max-height:52vh; }

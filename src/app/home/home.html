@@ -21,7 +21,7 @@
   </div>
 </nav>
 
-<main id="main-content">
+<main id="main-content" class="page-bg">
   <!-- HERO -->
   <section class="hero" id="home">
     <div class="hero-inner">
@@ -64,15 +64,17 @@
       <div class="product-grid">
         @for (product of sortedProducts(); track product.id; let i = $index) {
           <article class="pcard" [style.animation-delay]="(i * 40) + 'ms'">
-            <div class="pcard-media">
-              <img [src]="product.image" [alt]="product.description || product.name" loading="lazy" decoding="async" width="900" height="900" (error)="onImageError($event)" />
-              @if (product.note) {
-                <span class="ribbon">{{ product.note }}</span>
-              }
-            </div>
+            <button class="pcard-hit" type="button" (click)="openProduct(product)" [attr.aria-label]="'View details for ' + product.name">
+              <div class="pcard-media">
+                <img [src]="product.image" [alt]="product.description || product.name" loading="lazy" decoding="async" width="900" height="900" (error)="onImageError($event)" />
+                @if (product.note) {
+                  <span class="ribbon">{{ product.note }}</span>
+                }
+              </div>
+            </button>
             <div class="pcard-body">
               <div class="pcat">{{ product.category }}</div>
-              <div class="pname" [title]="product.name">{{ product.name }}</div>
+              <button class="pname-btn" type="button" (click)="openProduct(product)"><div class="pname" [title]="product.name">{{ product.name }}</div></button>
               <div class="pprice"><span class="cur">TSh</span>{{ displayPrice(product.price) }}</div>
               <button class="btn-add" type="button" (click)="addToCart(product)" [class.added]="justAddedId() === product.id">
                 @if (justAddedId() === product.id) {
@@ -204,6 +206,7 @@
           <h3>Order received!</h3>
           <p>Thank you, <strong>{{ success.name }}</strong>. We received your order for <strong>{{ success.product }}</strong>.</p>
           <p class="order-ref">Order reference: <span>{{ success.orderId.slice(0,8).toUpperCase() }}</span></p>
+          @if (success.message) { <p class="muted-sm center">{{ success.message }}</p> }
           <p class="muted-sm center">We’ll contact you to confirm availability and delivery.</p>
           <div class="co-success-actions">
             <button class="btn-brand" type="button" (click)="resetAfterSuccess()">Continue Shopping</button>
@@ -330,9 +333,25 @@
             <span class="pay-number-value">{{ paymentNumber(paymentMethod()) || 'Pay on pickup/delivery' }}</span>
           </div>
 
+          @if (azampayEnabled() && paymentMethod() !== 'cash') {
+            <div class="azampay-box">
+              <div class="azampay-head">
+                <span class="azampay-mark">AzamPay</span>
+                <strong>Lipa moja kwa moja</strong>
+              </div>
+              <p>Utapokea ombi la malipo kwenye simu yako. Ingiza PIN ili pesa zifikie A.B Hair & Cosmetics moja kwa moja.</p>
+              <button class="btn-brand full" type="button" (click)="payWithAzampay()" [disabled]="submitting() || paymentState() === 'waiting'">
+                {{ paymentState() === 'waiting' ? 'Tuma ombi la malipo...' : 'Lipa na ' + paymentLabel(paymentMethod()) }}
+              </button>
+              @if (paymentState() === 'waiting') { <p class="azampay-status waiting">Sending payment request to your phone...</p> }
+              @if (paymentState() === 'paid') { <p class="azampay-status paid">Payment received. Thank you!</p> }
+              @if (paymentState() === 'failed') { <p class="azampay-status failed">{{ paymentMessage() }}</p> }
+            </div>
+          }
+
           <div class="info-box">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.4"/><path d="M12 7v5l3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-            <span>After you place the order, WhatsApp will open with your order details. Send it to confirm and complete payment.</span>
+            <span>WhatsApp itafunguka na maelezo ya order yako. Ukichagua AzamPay, ombi la malipo litaenda kwenye simu yako; vinginevyo lipa kwenye namba iliyoonyeshwa.</span>
           </div>
         </div>
 
@@ -343,7 +362,7 @@
         <div class="co-foot">
           <button class="btn-ghost" type="button" (click)="closeCheckout()">Back</button>
           <button class="btn-brand" type="button" (click)="submitOrder()" [disabled]="submitting()">
-            {{ submitting() ? 'Placing order...' : 'Place Order' }}
+            {{ submitting() && paymentState() !== 'waiting' ? 'Placing order...' : (azampayEnabled() && paymentMethod() !== 'cash' ? 'Place order (pay manually)' : 'Place Order') }}
           </button>
         </div>
       }

@@ -60,7 +60,7 @@ export class Home implements OnInit {
   protected readonly checkoutOpen = signal(false);
 
   protected readonly submitting = signal(false);
-  protected readonly orderSuccess = signal<{ orderId: string; name: string; product: string } | null>(null);
+  protected readonly orderSuccess = signal<{ orderId: string; name: string; product: string; paid?: boolean; message?: string } | null>(null);
   protected readonly orderError = signal('');
   protected readonly cartNotice = signal('');
   protected readonly justAddedId = signal<string | null>(null);
@@ -68,6 +68,9 @@ export class Home implements OnInit {
   private justAddedTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly paymentMethod = signal<'mixx' | 'airtel' | 'mpesa' | 'cash'>('mixx');
+  protected readonly azampayEnabled = signal(false);
+  protected readonly paymentState = signal<'idle' | 'waiting' | 'paid' | 'failed'>('idle');
+  protected readonly paymentMessage = signal('');
 
   protected orderForm = {
     customerName: '',
@@ -120,6 +123,14 @@ export class Home implements OnInit {
     if (!this.isBrowser) return;
     this.loadCart();
     this.loadProducts();
+    this.loadPaymentConfig();
+  }
+
+  protected loadPaymentConfig(): void {
+    this.http.get<any>('/api/payments/azampay/config').subscribe({
+      next: (res) => this.azampayEnabled.set(!!res?.enabled),
+      error: () => this.azampayEnabled.set(false),
+    });
   }
 
   protected loadProducts(): void {
@@ -228,19 +239,19 @@ export class Home implements OnInit {
   }
 
 
-  protected submitOrder(): void {
+  private prepareCheckout(viaAzampay = false): { payload: any; waUrl: string } | null {
     this.orderError.set('');
-    if (this.cartItems().length === 0) { this.orderError.set('Your cart is empty.'); return; }
+    if (this.cartItems().length === 0) { this.orderError.set('Your cart is empty.'); return null; }
     this.syncOrderProductFromCart();
 
     const { customerName, phone, product } = this.orderForm;
     if (!customerName.trim() || !phone.trim() || !product.trim()) {
       this.orderError.set('Please fill in your name, phone number, and make sure your cart has items.');
-      return;
+      return null;
     }
     if (this.orderForm.deliveryMethod === 'Delivery' && !this.orderForm.address.trim()) {
       this.orderError.set('Please enter a delivery address.');
-      return;
+      return null;
     }
 
     const items = this.cartItems().map((i) => ({
@@ -252,12 +263,12 @@ export class Home implements OnInit {
       lineTotal: this.itemLineTotal(i),
     }));
     const payment = this.paymentLabel(this.paymentMethod());
-    const paymentNumber = this.paymentNumber(this.paymentMethod());
+    const paymentNumber = viaAzampay ? '' : this.paymentNumber(this.paymentMethod());
     const meta = {
       ab_cart: {
         items,
         subtotal: this.cartSubtotal(),
-        payment,
+        payment: viaAzampay ? `${payment} (AzamPay)` : payment,
         paymentNumber,
         customerNote: this.orderForm.note?.trim() || '',
       },
@@ -275,37 +286,103 @@ export class Home implements OnInit {
     lines.push('Phone: ' + phone.trim());
     if (this.orderForm.email?.trim()) lines.push('Email: ' + this.orderForm.email.trim());
     lines.push('Delivery: ' + this.orderForm.deliveryMethod + (this.orderForm.address?.trim() ? ' - ' + this.orderForm.address.trim() : ''));
-    lines.push('Payment: ' + payment + (paymentNumber ? ' (' + paymentNumber + ')' : ''));
+    lines.push('Payment: ' + payment + (viaAzampay ? ' via AzamPay' : (paymentNumber ? ' (' + paymentNumber + ')' : '')));
     lines.push('');
     lines.push('Order:');
     for (const it of items) lines.push('- ' + it.name + ' x' + it.qty + ' (' + it.price + ')');
     lines.push('');
     lines.push('Total: TSh ' + this.formatNumber(this.cartSubtotal()));
     if (this.orderForm.note?.trim()) lines.push('Note: ' + this.orderForm.note.trim());
+    if (viaAzampay) lines.push('Nimetuma ombi la malipo kupitia AzamPay; nangoja uthibitisho.');
     const waUrl = 'https://wa.me/' + this.whatsappNumber + '?text=' + encodeURIComponent(lines.join('\n'));
+    return { payload, waUrl };
+  }
 
+  private finishOrderSuccess(orderId: string, waUrl: string, paid = false): void {
+    this.submitting.set(false);
+    this.orderSuccess.set({
+      orderId,
+      name: this.orderForm.customerName,
+      product: this.orderForm.product,
+      paid,
+      message: paid ? 'Payment received. Thank you!' : undefined,
+    });
+    this.cartItems.set([]);
+    this.persistCart();
+    this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
+    if (this.isBrowser) window.open(waUrl, '_blank');
+  }
+
+  protected submitOrder(): void {
+    const prepared = this.prepareCheckout();
+    if (!prepared) return;
+    this.paymentState.set('idle');
+    this.paymentMessage.set('');
     this.submitting.set(true);
-
     // Save to admin (best effort) then send customer to WhatsApp.
-    this.http.post<OrderResponse>('/api/orders', payload).subscribe({
+    this.http.post<OrderResponse>('/api/orders', prepared.payload).subscribe({
+      next: (res) => this.finishOrderSuccess(res.orderId, prepared.waUrl),
+      // Still send to WhatsApp if saving fails so the order is not lost.
+      error: () => this.finishOrderSuccess('', prepared.waUrl),
+    });
+  }
+
+  protected payWithAzampay(): void {
+    const prepared = this.prepareCheckout(true);
+    if (!prepared) return;
+    if (!this.azampayEnabled()) {
+      this.orderError.set('AzamPay is not available yet. Please use manual payment.');
+      return;
+    }
+    this.paymentState.set('waiting');
+    this.paymentMessage.set('Sending payment request...');
+    this.submitting.set(true);
+    const body = { ...prepared.payload, amount: this.cartSubtotal(), method: this.paymentMethod() };
+    this.http.post<any>('/api/payments/azampay/checkout', body).subscribe({
       next: (res) => {
-        this.submitting.set(false);
-        this.orderSuccess.set({ orderId: res.orderId, name: this.orderForm.customerName, product: this.orderForm.product });
-        this.cartItems.set([]);
-        this.persistCart();
-        this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
-        if (this.isBrowser) window.open(waUrl, '_blank');
+        this.finishOrderSuccess(String(res?.orderId || ''), prepared.waUrl);
+        this.paymentMessage.set(res?.message || 'Payment request sent. Check your phone and enter your PIN.');
+        this.pollPaymentStatus(String(res?.externalId || ''));
       },
-      error: () => {
+      error: (err) => {
         this.submitting.set(false);
-        // Still send to WhatsApp so the order is not lost.
-        this.orderSuccess.set({ orderId: '', name: customerName, product });
-        this.cartItems.set([]);
-        this.persistCart();
-        this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
-        if (this.isBrowser) window.open(waUrl, '_blank');
+        this.paymentState.set('failed');
+        this.paymentMessage.set('');
+        this.orderError.set(err?.error?.message || 'Could not start AzamPay payment. Please try again or pay manually.');
       },
     });
+  }
+
+  private pollPaymentStatus(externalId: string, attempt = 0): void {
+    if (!externalId) return;
+    if (attempt >= 40) {
+      this.paymentState.set('failed');
+      this.paymentMessage.set('Payment is still pending. Check your phone or contact us on WhatsApp.');
+      return;
+    }
+    this.http.get<any>('/api/payments/azampay/status', { params: { externalId } }).subscribe({
+      next: (res) => {
+        if (res?.status === 'success') {
+          this.paymentState.set('paid');
+          this.paymentMessage.set('Payment received. Thank you!');
+          const success = this.orderSuccess();
+          if (success) this.orderSuccess.set({ ...success, paid: true, message: 'Payment received. Thank you!' });
+          return;
+        }
+        if (res?.status === 'failed') {
+          this.paymentState.set('failed');
+          this.paymentMessage.set(res.message || 'Payment failed. Please try again.');
+          return;
+        }
+        this.schedulePaymentPoll(externalId, attempt);
+      },
+      error: () => this.schedulePaymentPoll(externalId, attempt),
+    });
+  }
+
+  private schedulePaymentPoll(externalId: string, attempt: number): void {
+    if (!this.isBrowser) return;
+    setTimeout(() => this.pollPaymentStatus(externalId, attempt + 1), 3000);
   }
 
   protected paymentLabel(method: 'mixx' | 'airtel' | 'mpesa' | 'cash'): string {

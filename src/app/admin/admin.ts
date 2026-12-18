@@ -36,6 +36,8 @@ interface OrderView extends Order {
   payment: string;
   customerNote: string;
   total: number;
+  paymentStatus?: 'pending' | 'success' | 'failed';
+  paymentRef?: string;
 }
 
 interface OrderGroup {
@@ -190,10 +192,19 @@ export class Admin implements OnInit {
     return `TSh ${n.toLocaleString('en-US')}`;
   }
 
+  protected paymentStatusLabel(status?: string): string {
+    if (status === 'success') return 'Paid';
+    if (status === 'pending') return 'Awaiting payment';
+    if (status === 'failed') return 'Payment failed';
+    return '';
+  }
+
   protected orderView(order: Order): OrderView {
     let items: OrderItem[] = [];
     let payment = '';
     let customerNote = '';
+    let paymentStatus: OrderView['paymentStatus'];
+    let paymentRef = '';
     try {
       const parsed = JSON.parse(order.note || '');
       const cart = parsed?.ab_cart;
@@ -208,6 +219,12 @@ export class Admin implements OnInit {
         })).filter((it: OrderItem) => it.name);
         payment = String(cart.payment || '');
         customerNote = String(cart.customerNote || '');
+      }
+      const pay = parsed?.ab_payment;
+      if (pay) {
+        const s = String(pay.status || '');
+        if (s === 'success' || s === 'pending' || s === 'failed') paymentStatus = s;
+        paymentRef = String(pay.reference || pay.transactionId || '');
       }
     } catch {
       customerNote = order.note || '';
@@ -224,7 +241,7 @@ export class Admin implements OnInit {
     }
 
     const total = items.reduce((sum, it) => sum + (Number(it.lineTotal) || (this.parsePrice(it.price) * it.qty)), 0);
-    return { ...order, items, payment, customerNote, total };
+    return { ...order, items, payment, customerNote, total, paymentStatus, paymentRef };
   }
 
   protected filteredOrders(): OrderView[] {
