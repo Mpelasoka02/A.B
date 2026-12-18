@@ -26,6 +26,7 @@ export class AuthService {
 
   constructor(private http: HttpClient) {
     this.restore();
+    this.watchBrowserClose();
   }
 
   private restore(): void {
@@ -33,7 +34,9 @@ export class AuthService {
       this.loaded.set(true);
       return;
     }
-    const token = window.localStorage.getItem('ab_token') || '';
+    // Old persistent tokens must not survive the browser restart.
+    window.localStorage.removeItem('ab_token');
+    const token = window.sessionStorage.getItem('ab_token') || '';
     if (!token) {
       this.loaded.set(true);
       return;
@@ -75,11 +78,27 @@ export class AuthService {
     return new HttpHeaders({ Authorization: `Bearer ${this.token()}` });
   }
 
+  private watchBrowserClose(): void {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('pagehide', () => {
+      const token = this.token();
+      if (!token) return;
+      // Best-effort: tell the server to drop the session as the browser closes.
+      void fetch('/api/auth/signout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: '{}',
+        keepalive: true,
+      }).catch(() => {});
+    });
+  }
+
   private setSession(token: string, user: AuthUser): void {
     this.token.set(token);
     this.user.set(user);
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem('ab_token', token);
+      window.sessionStorage.setItem('ab_token', token);
+      window.localStorage.removeItem('ab_token');
     }
   }
 
@@ -87,6 +106,7 @@ export class AuthService {
     this.token.set('');
     this.user.set(null);
     if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem('ab_token');
       window.localStorage.removeItem('ab_token');
     }
   }
