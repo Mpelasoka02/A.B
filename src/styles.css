@@ -40,10 +40,7 @@ body {
   font-size: 16px;
   line-height: 1.7;
   color: var(--ink);
-  /* Small faded logo only at the bottom-right; no overlay, so it never blocks the UI. */
-  background: #faf7f9 url('/logo-watermark.png') no-repeat right -12px bottom -12px;
-  background-size: 220px 220px;
-  background-attachment: fixed;
+  background: #ffffff;
   overflow-x: hidden;
 }
 
