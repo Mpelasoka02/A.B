@@ -40,8 +40,30 @@ body {
   font-size: 16px;
   line-height: 1.7;
   color: var(--ink);
-  background: #ffffff;
+  background: #faf7f9;
   overflow-x: hidden;
+}
+
+/* Company logo watermark on every page (shop, admin, confirmations). */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background-image: url('/logo.jpg');
+  background-repeat: no-repeat;
+  background-position: right -40px bottom -40px;
+  background-size: min(42vw, 520px);
+  opacity: 0.04;
+  pointer-events: none;
+  z-index: 0;
+  filter: grayscale(100%);
+}
+
+app-root {
+  position: relative;
+  z-index: 1;
+  display: block;
+  min-height: 100vh;
 }
 
 img {
