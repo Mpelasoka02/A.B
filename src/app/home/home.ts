@@ -34,6 +34,9 @@ export class Home implements OnInit {
   protected readonly year = new Date().getFullYear();
   protected readonly whatsappDisplay = '0754470817';
   protected readonly whatsappNumber = '255754470817';
+  protected readonly contactNumbers = ['+255 748 201 020', '+255 666 822 266'];
+  protected readonly contactWhatsAppLinks = ['https://wa.me/255748201020', 'https://wa.me/255666822266'];
+  protected readonly paymentNumbers = { mixx: '0754470817', airtel: '0754470817', mpesa: '0754470817' };
   protected readonly instagramHandle = '@a_b.hair_and_cosmetis';
   protected readonly instagramUrl = 'https://www.instagram.com/a_b.hair_and_cosmetis/';
 
@@ -47,6 +50,7 @@ export class Home implements OnInit {
   ];
 
   protected readonly products = signal<Product[]>(this.fallbackProducts);
+  protected readonly selectedProduct = signal<Product | null>(null);
   protected readonly selectedCategory = signal('All');
   protected readonly sortOption = signal<'featured' | 'price-low' | 'price-high' | 'name'>('featured');
   protected readonly searchQuery = signal('');
@@ -63,7 +67,7 @@ export class Home implements OnInit {
   private cartNoticeTimer: ReturnType<typeof setTimeout> | null = null;
   private justAddedTimer: ReturnType<typeof setTimeout> | null = null;
 
-  protected readonly paymentMethod = signal<'mobile' | 'cash'>('mobile');
+  protected readonly paymentMethod = signal<'mixx' | 'airtel' | 'mpesa' | 'cash'>('mixx');
 
   protected orderForm = {
     customerName: '',
@@ -129,6 +133,10 @@ export class Home implements OnInit {
       },
     });
   }
+
+  protected openProduct(product: Product): void { this.selectedProduct.set(product); }
+  protected closeProduct(): void { this.selectedProduct.set(null); }
+  protected addSelectedToCart(): void { const p = this.selectedProduct(); if (p) { this.addToCart(p); this.closeProduct(); } }
 
   protected displayPrice(price: string): string {
     const n = this.priceNumber(price);
@@ -235,7 +243,6 @@ export class Home implements OnInit {
       return;
     }
 
-    this.submitting.set(true);
     const items = this.cartItems().map((i) => ({
       name: i.product.name,
       qty: i.qty,
@@ -244,11 +251,14 @@ export class Home implements OnInit {
       category: i.product.category,
       lineTotal: this.itemLineTotal(i),
     }));
+    const payment = this.paymentLabel(this.paymentMethod());
+    const paymentNumber = this.paymentNumber(this.paymentMethod());
     const meta = {
       ab_cart: {
         items,
         subtotal: this.cartSubtotal(),
-        payment: this.paymentMethod() === 'mobile' ? 'Mobile Money' : 'Cash',
+        payment,
+        paymentNumber,
         customerNote: this.orderForm.note?.trim() || '',
       },
     };
@@ -258,30 +268,58 @@ export class Home implements OnInit {
       note: JSON.stringify(meta),
     };
 
+    const lines: string[] = [];
+    lines.push('Hello A.B Hair & Cosmetics, I would like to place an order.');
+    lines.push('');
+    lines.push('Name: ' + customerName.trim());
+    lines.push('Phone: ' + phone.trim());
+    if (this.orderForm.email?.trim()) lines.push('Email: ' + this.orderForm.email.trim());
+    lines.push('Delivery: ' + this.orderForm.deliveryMethod + (this.orderForm.address?.trim() ? ' - ' + this.orderForm.address.trim() : ''));
+    lines.push('Payment: ' + payment + (paymentNumber ? ' (' + paymentNumber + ')' : ''));
+    lines.push('');
+    lines.push('Order:');
+    for (const it of items) lines.push('- ' + it.name + ' x' + it.qty + ' (' + it.price + ')');
+    lines.push('');
+    lines.push('Total: TSh ' + this.formatNumber(this.cartSubtotal()));
+    if (this.orderForm.note?.trim()) lines.push('Note: ' + this.orderForm.note.trim());
+    const waUrl = 'https://wa.me/' + this.whatsappNumber + '?text=' + encodeURIComponent(lines.join('\n'));
+
+    this.submitting.set(true);
+
+    // Save to admin (best effort) then send customer to WhatsApp.
     this.http.post<OrderResponse>('/api/orders', payload).subscribe({
       next: (res) => {
         this.submitting.set(false);
         this.orderSuccess.set({ orderId: res.orderId, name: this.orderForm.customerName, product: this.orderForm.product });
         this.cartItems.set([]);
         this.persistCart();
-        this.orderForm = {
-          customerName: '',
-          phone: '',
-          email: '',
-          product: '',
-          quantity: 1,
-          sizeLength: '',
-          color: '',
-          deliveryMethod: 'Pickup',
-          address: '',
-          note: '',
-        };
+        this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
+        if (this.isBrowser) window.open(waUrl, '_blank');
       },
-      error: (err) => {
+      error: () => {
         this.submitting.set(false);
-        this.orderError.set(err?.error?.message || 'Something went wrong. Please try again.');
+        // Still send to WhatsApp so the order is not lost.
+        this.orderSuccess.set({ orderId: '', name: customerName, product });
+        this.cartItems.set([]);
+        this.persistCart();
+        this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
+        if (this.isBrowser) window.open(waUrl, '_blank');
       },
     });
+  }
+
+  protected paymentLabel(method: 'mixx' | 'airtel' | 'mpesa' | 'cash'): string {
+    if (method === 'mixx') return 'Mixx by Yas';
+    if (method === 'airtel') return 'Airtel Money';
+    if (method === 'mpesa') return 'M-Pesa';
+    return 'Cash';
+  }
+
+  protected paymentNumber(method: 'mixx' | 'airtel' | 'mpesa' | 'cash'): string {
+    if (method === 'mixx') return this.paymentNumbers.mixx;
+    if (method === 'airtel') return this.paymentNumbers.airtel;
+    if (method === 'mpesa') return this.paymentNumbers.mpesa;
+    return '';
   }
 
   protected whatsappOrderLink(): string {
