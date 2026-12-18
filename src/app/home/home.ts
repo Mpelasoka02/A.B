@@ -32,11 +32,11 @@ interface OrderResponse {
 })
 export class Home implements OnInit {
   protected readonly year = new Date().getFullYear();
-  protected readonly whatsappDisplay = '0754470817';
-  protected readonly whatsappNumber = '255754470817';
+  protected readonly whatsappDisplay = '+255 748 201 020';
+  protected readonly whatsappNumber = '255748201020';
   protected readonly contactNumbers = ['+255 748 201 020', '+255 666 822 266'];
   protected readonly contactWhatsAppLinks = ['https://wa.me/255748201020', 'https://wa.me/255666822266'];
-  protected readonly paymentNumbers = { mixx: '0754470817', airtel: '0754470817', mpesa: '0754470817' };
+  protected readonly paymentNumbers = { mixx: '0748201020', airtel: '0748201020', mpesa: '0748201020' };
   protected readonly instagramHandle = '@a_b.hair_and_cosmetis';
   protected readonly instagramUrl = 'https://www.instagram.com/a_b.hair_and_cosmetis/';
 
