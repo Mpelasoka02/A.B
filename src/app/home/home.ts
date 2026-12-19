@@ -267,34 +267,46 @@ export class Home implements OnInit {
     };
 
     const buildWaUrl = (orderId = ''): string => {
-      const ref = orderId ? orderId.slice(0, 8).toUpperCase() : '';
+      const ref = orderId ? orderId.slice(0, 8).toUpperCase() : 'PENDING';
       const date = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const total = this.formatNumber(this.cartSubtotal());
       const lines: string[] = [];
-      lines.push('*A.B HAIR & COSMETICS*');
-      lines.push('*ORDER INVOICE*');
-      lines.push('------------------------------');
-      if (ref) lines.push(`Invoice No: #${ref}`);
-      lines.push(`Date: ${date}`);
-      lines.push('');
-      lines.push('*BILL TO*');
-      lines.push(`Name: ${customerName.trim()}`);
-      lines.push(`Phone: ${phone.trim()}`);
-      if (this.orderForm.email?.trim()) lines.push(`Email: ${this.orderForm.email.trim()}`);
-      lines.push(`Delivery: ${this.orderForm.deliveryMethod}${this.orderForm.address?.trim() ? ' - ' + this.orderForm.address.trim() : ''}`);
-      lines.push('');
-      lines.push('*ITEMS*');
-      for (const it of items) {
-        lines.push(`- ${it.name}`);
-        lines.push(`  Qty: ${it.qty} x ${it.price} = TSh ${this.formatNumber(it.lineTotal)}`);
+      lines.push('================================');
+      lines.push('      A.B HAIR & COSMETICS');
+      lines.push('          SALES INVOICE');
+      lines.push('================================');
+      lines.push(`Invoice No   : AB-${ref}`);
+      lines.push(`Date/Time    : ${date}`);
+      lines.push('Status       : PENDING CONFIRMATION');
+      lines.push('--------------------------------');
+      lines.push('CUSTOMER DETAILS');
+      lines.push(`Name         : ${customerName.trim()}`);
+      lines.push(`Phone        : ${phone.trim()}`);
+      if (this.orderForm.email?.trim()) lines.push(`Email        : ${this.orderForm.email.trim()}`);
+      lines.push(`Delivery     : ${this.orderForm.deliveryMethod}`);
+      if (this.orderForm.address?.trim()) lines.push(`Address      : ${this.orderForm.address.trim()}`);
+      lines.push('--------------------------------');
+      lines.push('ITEM DETAILS');
+      items.forEach((it, idx) => {
+        lines.push(`${idx + 1}. ${it.name}`);
+        lines.push(`   Qty        : ${it.qty}`);
+        lines.push(`   Unit Price : ${it.price}`);
+        lines.push(`   Amount     : TSh ${this.formatNumber(it.lineTotal)}`);
+      });
+      lines.push('--------------------------------');
+      lines.push(`Subtotal     : TSh ${total}`);
+      lines.push('Delivery Fee : To be confirmed');
+      lines.push('--------------------------------');
+      lines.push(`TOTAL AMOUNT : TSh ${total}`);
+      lines.push('Amount Paid  : TSh 0');
+      lines.push(`Balance Due  : TSh ${total}`);
+      lines.push('================================');
+      if (this.orderForm.note?.trim()) {
+        lines.push(`Note         : ${this.orderForm.note.trim()}`);
+        lines.push('--------------------------------');
       }
-      lines.push('------------------------------');
-      lines.push(`*Subtotal: TSh ${this.formatNumber(this.cartSubtotal())}*`);
-      lines.push('*TOTAL: TSh ' + this.formatNumber(this.cartSubtotal()) + '*');
-      lines.push('------------------------------');
-      if (this.orderForm.note?.trim()) lines.push(`Note: ${this.orderForm.note.trim()}`);
-      lines.push('Payment: To be confirmed on WhatsApp');
-      lines.push('');
-      lines.push('Please confirm availability and payment details. Thank you.');
+      lines.push('Payment: To be confirmed on WhatsApp.');
+      lines.push('Thank you for shopping with A.B Hair & Cosmetics.');
       return 'https://wa.me/' + this.whatsappNumber + '?text=' + encodeURIComponent(lines.join('\n'));
     };
 
