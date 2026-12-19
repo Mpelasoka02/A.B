@@ -266,20 +266,37 @@ export class Home implements OnInit {
       note: JSON.stringify(meta),
     };
 
-    const lines: string[] = [];
-    lines.push('Hello A.B Hair & Cosmetics, I would like to place an order.');
-    lines.push('');
-    lines.push('Name: ' + customerName.trim());
-    lines.push('Phone: ' + phone.trim());
-    if (this.orderForm.email?.trim()) lines.push('Email: ' + this.orderForm.email.trim());
-    lines.push('Delivery: ' + this.orderForm.deliveryMethod + (this.orderForm.address?.trim() ? ' - ' + this.orderForm.address.trim() : ''));
-    lines.push('');
-    lines.push('Order:');
-    for (const it of items) lines.push('- ' + it.name + ' x' + it.qty + ' (' + it.price + ')');
-    lines.push('');
-    lines.push('Total: TSh ' + this.formatNumber(this.cartSubtotal()));
-    if (this.orderForm.note?.trim()) lines.push('Note: ' + this.orderForm.note.trim());
-    const waUrl = 'https://wa.me/' + this.whatsappNumber + '?text=' + encodeURIComponent(lines.join('\n'));
+    const buildWaUrl = (orderId = ''): string => {
+      const ref = orderId ? orderId.slice(0, 8).toUpperCase() : '';
+      const date = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const lines: string[] = [];
+      lines.push('*A.B HAIR & COSMETICS*');
+      lines.push('*ORDER INVOICE*');
+      lines.push('------------------------------');
+      if (ref) lines.push(`Invoice No: #${ref}`);
+      lines.push(`Date: ${date}`);
+      lines.push('');
+      lines.push('*BILL TO*');
+      lines.push(`Name: ${customerName.trim()}`);
+      lines.push(`Phone: ${phone.trim()}`);
+      if (this.orderForm.email?.trim()) lines.push(`Email: ${this.orderForm.email.trim()}`);
+      lines.push(`Delivery: ${this.orderForm.deliveryMethod}${this.orderForm.address?.trim() ? ' - ' + this.orderForm.address.trim() : ''}`);
+      lines.push('');
+      lines.push('*ITEMS*');
+      for (const it of items) {
+        lines.push(`- ${it.name}`);
+        lines.push(`  Qty: ${it.qty} x ${it.price} = TSh ${this.formatNumber(it.lineTotal)}`);
+      }
+      lines.push('------------------------------');
+      lines.push(`*Subtotal: TSh ${this.formatNumber(this.cartSubtotal())}*`);
+      lines.push('*TOTAL: TSh ' + this.formatNumber(this.cartSubtotal()) + '*');
+      lines.push('------------------------------');
+      if (this.orderForm.note?.trim()) lines.push(`Note: ${this.orderForm.note.trim()}`);
+      lines.push('Payment: To be confirmed on WhatsApp');
+      lines.push('');
+      lines.push('Please confirm availability and payment details. Thank you.');
+      return 'https://wa.me/' + this.whatsappNumber + '?text=' + encodeURIComponent(lines.join('\n'));
+    };
 
     this.submitting.set(true);
 
@@ -288,6 +305,7 @@ export class Home implements OnInit {
       next: (res) => {
         this.submitting.set(false);
         this.orderSuccess.set({ orderId: res.orderId, name: this.orderForm.customerName, product: this.orderForm.product });
+        const waUrl = buildWaUrl(res.orderId);
         this.cartItems.set([]);
         this.persistCart();
         this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
@@ -297,6 +315,7 @@ export class Home implements OnInit {
         this.submitting.set(false);
         // Still send to WhatsApp so the order is not lost.
         this.orderSuccess.set({ orderId: '', name: customerName, product });
+        const waUrl = buildWaUrl('');
         this.cartItems.set([]);
         this.persistCart();
         this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
