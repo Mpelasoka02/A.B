@@ -180,7 +180,7 @@
           <span>TSh {{ formatNumber(cartSubtotal()) }}</span>
         </div>
         <p class="muted-sm">Delivery charges (if any) are communicated after order.</p>
-        <button class="btn-dark2 full" type="button" (click)="openCheckout()" [disabled]="cartItems().length === 0">Checkout</button>
+        <button class="btn-dark2 full" type="button" (click)="openCheckout()" [disabled]="cartItems().length === 0">Complete Order</button>
       </div>
     </aside>
   </div>
@@ -281,65 +281,11 @@
         </div>
 
         <div class="co-sec">
-          <h6>Payment method</h6>
-          <p class="muted-sm pay-intro">Choose how you want to pay. The number to pay is shown below.</p>
-          <div class="pay-grid">
-            <label class="pay-opt" [class.active]="paymentMethod() === 'mixx'">
-              <input type="radio" name="paymentMethod" value="mixx" [checked]="paymentMethod() === 'mixx'" (change)="paymentMethod.set('mixx')" />
-              <span class="pay-logo pay-logo-mixx" aria-hidden="true"><span class="pay-logo-main">mixx</span><span class="pay-logo-sub">by yas</span></span>
-              <span class="pay-copy">
-                <span class="t">Mixx by Yas</span>
-                <span class="d">Pay to: <strong>{{ paymentNumbers.mixx }}</strong></span>
-              </span>
-              <span class="pay-check" aria-hidden="true"></span>
-            </label>
-
-            <label class="pay-opt" [class.active]="paymentMethod() === 'airtel'">
-              <input type="radio" name="paymentMethod" value="airtel" [checked]="paymentMethod() === 'airtel'" (change)="paymentMethod.set('airtel')" />
-              <span class="pay-logo pay-logo-airtel" aria-hidden="true">airtel<span>money</span></span>
-              <span class="pay-copy">
-                <span class="t">Airtel Money</span>
-                <span class="d">Pay to: <strong>{{ paymentNumbers.airtel }}</strong></span>
-              </span>
-              <span class="pay-check" aria-hidden="true"></span>
-            </label>
-
-            <label class="pay-opt" [class.active]="paymentMethod() === 'mpesa'">
-              <input type="radio" name="paymentMethod" value="mpesa" [checked]="paymentMethod() === 'mpesa'" (change)="paymentMethod.set('mpesa')" />
-              <span class="pay-logo pay-logo-mpesa" aria-hidden="true">M-Pesa</span>
-              <span class="pay-copy">
-                <span class="t">M-Pesa</span>
-                <span class="d">Pay to: <strong>{{ paymentNumbers.mpesa }}</strong></span>
-              </span>
-              <span class="pay-check" aria-hidden="true"></span>
-            </label>
-
-            <label class="pay-opt" [class.active]="paymentMethod() === 'cash'">
-              <input type="radio" name="paymentMethod" value="cash" [checked]="paymentMethod() === 'cash'" (change)="paymentMethod.set('cash')" />
-              <span class="pay-logo pay-logo-cash" aria-hidden="true">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M3 7h18v10H3V7Z" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="2.5" stroke="currentColor" stroke-width="1.5"/></svg>
-              </span>
-              <span class="pay-copy">
-                <span class="t">Cash</span>
-                <span class="d">Pay on pickup / delivery</span>
-              </span>
-              <span class="pay-check" aria-hidden="true"></span>
-            </label>
-          </div>
-
-          <div class="pay-soon">
-            <span class="pay-soon-tag">Coming soon</span>
-            <span>Automatic payment (AzamPay) inakuja hivi karibuni. Kwa sasa lipa kwenye namba iliyoonyeshwa hapa chini.</span>
-          </div>
-
-          <div class="pay-number-card">
-            <span class="pay-number-label">Pay to ({{ paymentLabel(paymentMethod()) }})</span>
-            <span class="pay-number-value">{{ paymentNumber(paymentMethod()) || 'Pay on pickup/delivery' }}</span>
-          </div>
-
+          <h6>Payment</h6>
+          <p class="muted-sm pay-intro">Online payment is coming soon. For now, place your order and we’ll confirm payment details with you on WhatsApp.</p>
           <div class="info-box">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.4"/><path d="M12 7v5l3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
-            <span>After you place the order, WhatsApp will open with your order details. Send it to confirm and complete payment.</span>
+            <span>After you place the order, WhatsApp will open with your order details so we can confirm and arrange payment.</span>
           </div>
         </div>
 

@@ -36,7 +36,7 @@ export class Home implements OnInit {
   protected readonly whatsappNumber = '255754470817';
   protected readonly contactNumbers = ['+255 748 201 020', '+255 666 822 266'];
   protected readonly contactWhatsAppLinks = ['https://wa.me/255748201020', 'https://wa.me/255666822266'];
-  protected readonly paymentNumbers = { mixx: '0754470817', airtel: '0754470817', mpesa: '0754470817' };
+
   protected readonly instagramHandle = '@a_b.hair_and_cosmetis';
   protected readonly instagramUrl = 'https://www.instagram.com/a_b.hair_and_cosmetis/';
 
@@ -67,7 +67,7 @@ export class Home implements OnInit {
   private cartNoticeTimer: ReturnType<typeof setTimeout> | null = null;
   private justAddedTimer: ReturnType<typeof setTimeout> | null = null;
 
-  protected readonly paymentMethod = signal<'mixx' | 'airtel' | 'mpesa' | 'cash'>('mixx');
+
 
   protected orderForm = {
     customerName: '',
@@ -251,14 +251,12 @@ export class Home implements OnInit {
       category: i.product.category,
       lineTotal: this.itemLineTotal(i),
     }));
-    const payment = this.paymentLabel(this.paymentMethod());
-    const paymentNumber = this.paymentNumber(this.paymentMethod());
     const meta = {
       ab_cart: {
         items,
         subtotal: this.cartSubtotal(),
-        payment,
-        paymentNumber,
+        payment: 'To be confirmed on WhatsApp',
+        paymentNumber: '',
         customerNote: this.orderForm.note?.trim() || '',
       },
     };
@@ -275,7 +273,6 @@ export class Home implements OnInit {
     lines.push('Phone: ' + phone.trim());
     if (this.orderForm.email?.trim()) lines.push('Email: ' + this.orderForm.email.trim());
     lines.push('Delivery: ' + this.orderForm.deliveryMethod + (this.orderForm.address?.trim() ? ' - ' + this.orderForm.address.trim() : ''));
-    lines.push('Payment: ' + payment + (paymentNumber ? ' (' + paymentNumber + ')' : ''));
     lines.push('');
     lines.push('Order:');
     for (const it of items) lines.push('- ' + it.name + ' x' + it.qty + ' (' + it.price + ')');
@@ -308,19 +305,7 @@ export class Home implements OnInit {
     });
   }
 
-  protected paymentLabel(method: 'mixx' | 'airtel' | 'mpesa' | 'cash'): string {
-    if (method === 'mixx') return 'Mixx by Yas';
-    if (method === 'airtel') return 'Airtel Money';
-    if (method === 'mpesa') return 'M-Pesa';
-    return 'Cash';
-  }
 
-  protected paymentNumber(method: 'mixx' | 'airtel' | 'mpesa' | 'cash'): string {
-    if (method === 'mixx') return this.paymentNumbers.mixx;
-    if (method === 'airtel') return this.paymentNumbers.airtel;
-    if (method === 'mpesa') return this.paymentNumbers.mpesa;
-    return '';
-  }
 
   protected whatsappOrderLink(): string {
     const success = this.orderSuccess();
