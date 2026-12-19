@@ -60,7 +60,7 @@ export class Home implements OnInit {
   protected readonly checkoutOpen = signal(false);
 
   protected readonly submitting = signal(false);
-  protected readonly orderSuccess = signal<{ orderId: string; name: string; product: string } | null>(null);
+  protected readonly orderSuccess = signal<{ orderId: string; name: string; product: string; waUrl: string; csv: string; fileName: string } | null>(null);
   protected readonly orderError = signal('');
   protected readonly cartNotice = signal('');
   protected readonly justAddedId = signal<string | null>(null);
@@ -266,7 +266,7 @@ export class Home implements OnInit {
       note: JSON.stringify(meta),
     };
 
-    const buildWaUrl = (orderId = ''): string => {
+    const buildWhatsAppOrder = (orderId = '') => {
       const ref = orderId ? orderId.slice(0, 8).toUpperCase() : 'PENDING';
       const date = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
       const total = this.cartSubtotal();
@@ -292,44 +292,57 @@ export class Home implements OnInit {
         'To be confirmed on WhatsApp',
       ]);
       const csv = [header.join(','), ...rows.map((r) => r.map(csvEscape).join(','))].join('\n');
-      return 'https://wa.me/' + this.whatsappNumber + '?text=' + encodeURIComponent(csv);
+      return {
+        csv,
+        fileName: `AB-order-${ref}.csv`,
+        waUrl: 'https://wa.me/' + this.whatsappNumber + '?text=' + encodeURIComponent(csv),
+      };
     };
 
     this.submitting.set(true);
 
-    // Save to admin (best effort) then send customer to WhatsApp.
+    // Save to admin (best effort) then show WhatsApp send button.
     this.http.post<OrderResponse>('/api/orders', payload).subscribe({
       next: (res) => {
         this.submitting.set(false);
-        this.orderSuccess.set({ orderId: res.orderId, name: this.orderForm.customerName, product: this.orderForm.product });
-        const waUrl = buildWaUrl(res.orderId);
+        const wa = buildWhatsAppOrder(res.orderId);
+        this.orderSuccess.set({ orderId: res.orderId, name: this.orderForm.customerName, product: this.orderForm.product, waUrl: wa.waUrl, csv: wa.csv, fileName: wa.fileName });
         this.cartItems.set([]);
         this.persistCart();
         this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
-        if (this.isBrowser) window.open(waUrl, '_blank');
       },
       error: () => {
         this.submitting.set(false);
-        // Still send to WhatsApp so the order is not lost.
-        this.orderSuccess.set({ orderId: '', name: customerName, product });
-        const waUrl = buildWaUrl('');
+        // Still allow WhatsApp sending so the order is not lost.
+        const wa = buildWhatsAppOrder('');
+        this.orderSuccess.set({ orderId: '', name: customerName, product, waUrl: wa.waUrl, csv: wa.csv, fileName: wa.fileName });
         this.cartItems.set([]);
         this.persistCart();
         this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
-        if (this.isBrowser) window.open(waUrl, '_blank');
       },
     });
   }
 
 
 
-  protected whatsappOrderLink(): string {
+  protected sendOrderToWhatsApp(): void {
     const success = this.orderSuccess();
-    const name = success?.name || this.orderForm.customerName || '';
-    const product = success?.product || this.orderForm.product || '';
-    const ref = success?.orderId ? success.orderId.slice(0, 8).toUpperCase() : '';
-    const text = `Hello A.B Hair & Cosmetics, I placed an order on your website.${name ? ` Name: ${name}.` : ''}${product ? ` Order: ${product}.` : ''}${ref ? ` Reference: ${ref}.` : ''}`;
-    return `https://wa.me/${this.whatsappNumber}?text=${encodeURIComponent(text)}`;
+    if (!success?.waUrl || !this.isBrowser) return;
+    window.open(success.waUrl, '_blank', 'noopener');
+  }
+
+  protected downloadOrderCsv(): void {
+    const success = this.orderSuccess();
+    if (!success?.csv || !this.isBrowser) return;
+    const blob = new Blob([success.csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = success.fileName || 'order.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   }
 
   protected onImageError(event: Event): void {

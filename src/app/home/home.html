@@ -203,12 +203,14 @@
           <div class="order-success-icon" aria-hidden="true">
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.4"/><path d="m8 12 3 3 5-6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>
-          <h3>Order received!</h3>
-          <p>Thank you, <strong>{{ success.name }}</strong>. We received your order for <strong>{{ success.product }}</strong>.</p>
-          <p class="order-ref">Order reference: <span>{{ success.orderId.slice(0,8).toUpperCase() }}</span></p>
-          <p class="muted-sm center">We’ll contact you to confirm availability and delivery.</p>
+          <h3>Order ready</h3>
+          <p>Thank you, <strong>{{ success.name }}</strong>. Your order for <strong>{{ success.product }}</strong> has been prepared.</p>
+          <p class="order-ref">Order reference: <span>{{ success.orderId ? success.orderId.slice(0,8).toUpperCase() : 'PENDING' }}</span></p>
+          <p class="muted-sm center">It will not be sent automatically. Click the button below to send your order on WhatsApp.</p>
           <div class="co-success-actions">
-            <button class="btn-brand" type="button" (click)="resetAfterSuccess()">Continue Shopping</button>
+            <button class="btn-brand" type="button" (click)="sendOrderToWhatsApp()">Send on WhatsApp</button>
+            <button class="btn-ghost" type="button" (click)="downloadOrderCsv()">Download CSV</button>
+            <button class="btn-ghost" type="button" (click)="resetAfterSuccess()">Continue Shopping</button>
           </div>
         </div>
       } @else {
