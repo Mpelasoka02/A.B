@@ -20,9 +20,11 @@ export function formatPhone(raw: string): string {
   return digits ? `+${digits}` : String(raw || '').trim();
 }
 
-export function whatsAppChatUrl(raw: string, fallback = '255748201020'): string {
+export function whatsAppChatUrl(raw: string, fallback = '255748201020', text = ''): string {
   const digits = normalizePhoneDigits(raw);
-  return `https://wa.me/${digits || fallback}`;
+  const base = `https://wa.me/${digits || fallback}`;
+  const message = String(text || '').trim();
+  return message ? `${base}?text=${encodeURIComponent(message)}` : base;
 }
 
 export function telUrl(raw: string): string {

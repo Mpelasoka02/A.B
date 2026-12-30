@@ -38,8 +38,12 @@ export class Home implements OnInit {
   protected readonly contactWhatsAppLinks = ['https://wa.me/255748201020', 'https://wa.me/255666822266'];
 
   // Direct WhatsApp chat: country code + digits only in the wa.me path (never an "@" or JID suffix).
-  protected whatsAppChatLink(number: string): string {
-    return whatsAppChatUrl(number);
+  protected whatsAppChatLink(number: string, text = ''): string {
+    return whatsAppChatUrl(number, '255748201020', text);
+  }
+
+  protected contactWhatsAppMessage(): string {
+    return 'Habari A.B Hair & Cosmetics, nahitaji msaada kuhusu bidhaa zenu.';
   }
 
   protected readonly instagramHandle = '@a_b.hair_and_cosmetis';
@@ -342,11 +346,21 @@ export class Home implements OnInit {
         'Pending',
       ]);
       const csv = [header.join(','), ...rows.map((r) => r.map(csvEscape).join(','))].join('\n');
+      const message = [
+        'Habari A.B Hair & Cosmetics, nimeweka oda kupitia website.',
+        `Jina: ${customerName.trim()}`,
+        `Simu: ${normalizedPhone}`,
+        `Oda: ${product}`,
+        `Jumla: TZS ${this.formatNumber(total)}`,
+        `Delivery: ${this.orderForm.deliveryMethod}`,
+        this.orderForm.address?.trim() ? `Address: ${this.orderForm.address.trim()}` : '',
+        `Ref: AB-${ref}`,
+        'Tafadhali thibitisheni oda yangu. Asante.',
+      ].filter(Boolean).join('\n');
       return {
         csv,
         fileName: `AB-order-${ref}.csv`,
-        // Direct chat only — no CSV / "@" text appended to the WhatsApp link.
-        waUrl: this.whatsAppChatLink(this.contactNumbers[0]),
+        waUrl: this.whatsAppChatLink(this.contactNumbers[0], message),
       };
     };
 

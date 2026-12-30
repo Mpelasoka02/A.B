@@ -74,7 +74,8 @@ export class Admin implements OnInit, OnDestroy {
   protected readonly products = signal<Product[]>([]);
   protected readonly orderFilter = signal<'all' | OrderStatus>('all');
   protected readonly searchQuery = signal('');
-  protected readonly activeTab = signal<'orders' | 'products'>('orders');
+  protected readonly activeTab = signal<'overview' | 'orders' | 'products'>('overview');
+  protected readonly sidebarOpen = signal(false);
   protected readonly newOrderNotice = signal('');
   protected readonly alertsEnabled = signal(false);
   protected readonly alertsUnsupported = signal(false);
@@ -83,6 +84,7 @@ export class Admin implements OnInit, OnDestroy {
   protected readonly signingIn = signal(false);
   protected readonly signInError = signal('');
   protected readonly showPassword = signal(false);
+  protected readonly showHelp = signal(false);
   protected signInForm = { email: '', password: '' };
 
   protected readonly productSaving = signal(false);
@@ -446,11 +448,17 @@ export class Admin implements OnInit, OnDestroy {
   protected filteredOrders(): OrderView[] {
     const f = this.orderFilter();
     const q = this.searchQuery().trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, '');
     let list = this.orders().map(o => this.orderView(o));
     if (f !== 'all') list = list.filter(o => o.status === f);
     if (q) {
-      list = list.filter((o) => [o.id, o.customerName, o.phone, o.email, o.product, o.address,
-        ...o.items.map((i) => i.name)].some((v) => String(v || '').toLowerCase().includes(q)));
+      list = list.filter((o) => {
+        const haystacks = [o.id, o.customerName, o.phone, o.email, o.product, o.address, ...o.items.map((i) => i.name)];
+        const matchesText = haystacks.some((v) => String(v || '').toLowerCase().includes(q));
+        const phoneDigits = String(o.phone || '').replace(/\D/g, '');
+        const matchesPhone = qDigits.length >= 3 && phoneDigits.includes(qDigits);
+        return matchesText || matchesPhone;
+      });
     }
     return list;
   }
@@ -459,6 +467,113 @@ export class Admin implements OnInit, OnDestroy {
     return this.orders()
       .filter((o) => o.status !== 'cancelled')
       .reduce((sum, o) => sum + this.orderView(o).total, 0);
+  }
+
+  protected completedSales(): number {
+    return this.orders()
+      .filter((o) => o.status === 'completed' || o.status === 'delivered')
+      .reduce((sum, o) => sum + this.orderView(o).total, 0);
+  }
+
+  protected todaySales(): number {
+    const today = new Date();
+    const y = today.getFullYear();
+    const m = today.getMonth();
+    const d = today.getDate();
+    return this.orders()
+      .filter((o) => (o.status === 'completed' || o.status === 'delivered'))
+      .filter((o) => {
+        const t = new Date(o.createdAt);
+        return t.getFullYear() === y && t.getMonth() === m && t.getDate() === d;
+      })
+      .reduce((sum, o) => sum + this.orderView(o).total, 0);
+  }
+
+  protected todayOrdersCount(): number {
+    const today = new Date();
+    const y = today.getFullYear();
+    const m = today.getMonth();
+    const d = today.getDate();
+    return this.orders().filter((o) => {
+      const t = new Date(o.createdAt);
+      return t.getFullYear() === y && t.getMonth() === m && t.getDate() === d;
+    }).length;
+  }
+
+  protected completedOrdersCount(): number {
+    return this.orders().filter((o) => o.status === 'completed' || o.status === 'delivered').length;
+  }
+
+  protected pendingOrdersCount(): number {
+    return this.orders().filter((o) => o.status === 'new' || o.status === 'contacted').length;
+  }
+
+  protected cancelledOrdersCount(): number {
+    return this.orders().filter((o) => o.status === 'cancelled').length;
+  }
+
+  protected last7DaysSales(): { key: string; label: string; total: number; count: number }[] {
+    const days: { key: string; label: string; total: number; count: number }[] = [];
+    const now = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      const label = d.toLocaleDateString('en-GB', { weekday: 'short' });
+      days.push({ key, label, total: 0, count: 0 });
+    }
+    const byKey = new Map(days.map((d) => [d.key, d]));
+    for (const order of this.orders()) {
+      if (order.status === 'cancelled') continue;
+      const t = new Date(order.createdAt);
+      if (Number.isNaN(t.getTime())) continue;
+      const key = `${t.getFullYear()}-${t.getMonth()}-${t.getDate()}`;
+      const bucket = byKey.get(key);
+      if (!bucket) continue;
+      bucket.total += this.orderView(order).total;
+      bucket.count += 1;
+    }
+    return days;
+  }
+
+  protected maxDaySales(): number {
+    return Math.max(1, ...this.last7DaysSales().map((d) => d.total));
+  }
+
+  protected statusChart(): { status: OrderStatus; label: string; count: number; color: string }[] {
+    return [
+      { status: 'new', label: 'New', count: this.count('new'), color: '#e23c78' },
+      { status: 'contacted', label: 'Contacted', count: this.count('contacted'), color: '#f59e0b' },
+      { status: 'completed', label: 'Completed', count: this.count('completed'), color: '#10b981' },
+      { status: 'delivered', label: 'Delivered', count: this.count('delivered'), color: '#3b82f6' },
+      { status: 'cancelled', label: 'Cancelled', count: this.count('cancelled'), color: '#9ca3af' },
+    ];
+  }
+
+  protected maxStatusCount(): number {
+    return Math.max(1, ...this.statusChart().map((s) => s.count));
+  }
+
+  protected chartBarHeight(total: number): number {
+    const max = this.maxDaySales();
+    return Math.max(6, Math.round((total / max) * 140));
+  }
+
+  protected statusBarWidth(count: number): number {
+    const max = this.maxStatusCount();
+    return Math.max(count > 0 ? 6 : 0, Math.round((count / max) * 100));
+  }
+
+  protected recentOrders(): OrderView[] {
+    return this.orders()
+      .map((o) => this.orderView(o))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .slice(0, 6);
+  }
+
+  protected goToOrders(filter: 'all' | OrderStatus = 'all'): void {
+    this.orderFilter.set(filter);
+    this.activeTab.set('orders');
+    this.sidebarOpen.set(false);
   }
 
   protected groupedOrders(): OrderGroup[] {
@@ -739,7 +854,29 @@ export class Admin implements OnInit, OnDestroy {
 
   protected waLink(order: Order): string {
     // E.164 digits with country code — direct WhatsApp chat, no "@" or local "07..." number.
-    return whatsAppChatUrl(order.phone);
+    return whatsAppChatUrl(order.phone, '255748201020', this.orderWhatsAppMessage(this.orderView(order)));
+  }
+
+  protected orderWhatsAppMessage(order: OrderView): string {
+    const ref = `AB-${order.id.slice(0, 8).toUpperCase()}`;
+    const total = order.total ? this.formatMoney(order.total) : '';
+    const items = order.items.map((it) => `${it.qty}x ${it.name}`).join(', ');
+    if (order.status === 'completed' || order.status === 'delivered') {
+      return [
+        `Habari ${order.customerName || 'mteja'},`,
+        `Oda yako ${ref} imekamilika na iko tayari.`,
+        items ? `Bidhaa: ${items}.` : '',
+        total ? `Jumla: ${total}.` : '',
+        'Asante kwa kununua A.B Hair & Cosmetics.',
+      ].filter(Boolean).join(' ');
+    }
+    return [
+      `Habari ${order.customerName || 'mteja'},`,
+      `Hii ni A.B Hair & Cosmetics kuhusu oda yako ${ref}.`,
+      items ? `Bidhaa: ${items}.` : '',
+      total ? `Jumla: ${total}.` : '',
+      'Tafadhali tuthibitishe maelezo ya oda yako.',
+    ].filter(Boolean).join(' ');
   }
 
   protected callLink(order: Order): string {
