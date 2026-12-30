@@ -2,15 +2,17 @@ import { Component, OnInit, PLATFORM_ID, inject, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
+import { formatPhone, normalizePhoneDigits, whatsAppChatUrl } from '../phone.util';
 
 interface Product {
   id: string;
   name: string;
   category: string;
   price: string;
+  discountPrice?: string;
   image: string;
   description?: string;
-  note?: string;
+  available?: boolean;
 }
 
 interface CartItem {
@@ -32,10 +34,13 @@ interface OrderResponse {
 })
 export class Home implements OnInit {
   protected readonly year = new Date().getFullYear();
-  protected readonly whatsappDisplay = '0754470817';
-  protected readonly whatsappNumber = '255754470817';
   protected readonly contactNumbers = ['+255 748 201 020', '+255 666 822 266'];
   protected readonly contactWhatsAppLinks = ['https://wa.me/255748201020', 'https://wa.me/255666822266'];
+
+  // Direct WhatsApp chat: country code + digits only in the wa.me path (never an "@" or JID suffix).
+  protected whatsAppChatLink(number: string): string {
+    return whatsAppChatUrl(number);
+  }
 
   protected readonly instagramHandle = '@a_b.hair_and_cosmetis';
   protected readonly instagramUrl = 'https://www.instagram.com/a_b.hair_and_cosmetis/';
@@ -43,10 +48,10 @@ export class Home implements OnInit {
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
   private readonly fallbackProducts: Product[] = [
-    { id: 'local-1', name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop', description: 'Natural looking lace front wig', note: 'Natural finish' },
-    { id: 'local-2', name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=65&w=650&auto=format&fit=crop', description: 'Soft body wave bundles', note: 'Soft & full' },
-    { id: 'local-3', name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=65&w=650&auto=format&fit=crop', description: 'Everyday beauty essentials', note: 'Everyday glow' },
-    { id: 'local-4', name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=65&w=650&auto=format&fit=crop', description: 'Lip and face beauty products', note: 'Customer favourite' },
+    { id: 'local-1', name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop', description: 'Natural looking lace front wig' },
+    { id: 'local-2', name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=65&w=650&auto=format&fit=crop', description: 'Soft body wave bundles' },
+    { id: 'local-3', name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=65&w=650&auto=format&fit=crop', description: 'Everyday beauty essentials' },
+    { id: 'local-4', name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=65&w=650&auto=format&fit=crop', description: 'Lip and face beauty products' },
   ];
 
   protected readonly products = signal<Product[]>(this.fallbackProducts);
@@ -58,15 +63,15 @@ export class Home implements OnInit {
   protected readonly cartItems = signal<CartItem[]>([]);
   protected readonly cartOpen = signal(false);
   protected readonly checkoutOpen = signal(false);
+  protected readonly selectedQty = signal(1);
 
   protected readonly submitting = signal(false);
-  protected readonly orderSuccess = signal<{ orderId: string; name: string; product: string; waUrl: string; csv: string; fileName: string } | null>(null);
+  protected readonly orderSuccess = signal<{ orderId: string; name: string; phone: string; product: string; waUrl: string; csv: string; fileName: string } | null>(null);
   protected readonly orderError = signal('');
   protected readonly cartNotice = signal('');
   protected readonly justAddedId = signal<string | null>(null);
   private cartNoticeTimer: ReturnType<typeof setTimeout> | null = null;
   private justAddedTimer: ReturnType<typeof setTimeout> | null = null;
-
 
 
   protected orderForm = {
@@ -79,7 +84,6 @@ export class Home implements OnInit {
     color: '',
     deliveryMethod: 'Pickup' as 'Pickup' | 'Delivery',
     address: '',
-    note: '',
   };
 
 
@@ -94,7 +98,7 @@ export class Home implements OnInit {
     const q = this.searchQuery().trim().toLowerCase();
     return this.products().filter((p) => {
       const matchesCat = cat === 'All' || p.category === cat;
-      const hay = `${p.name} ${p.category} ${p.description || ''} ${p.note || ''}`.toLowerCase();
+      const hay = `${p.name} ${p.category} ${p.description || ''}`.toLowerCase();
       const matchesQ = !q || hay.includes(q);
       return matchesCat && matchesQ;
     });
@@ -103,16 +107,17 @@ export class Home implements OnInit {
   protected readonly sortedProducts = () => {
     const list = [...this.filteredProducts()];
     const parsePrice = (v: string) => Number(String(v || '').replace(/[^0-9.]/g, '')) || 0;
+    const effective = (p: Product) => parsePrice(p.discountPrice || p.price);
     switch (this.sortOption()) {
-      case 'price-low': return list.sort((a, b) => parsePrice(a.price) - parsePrice(b.price));
-      case 'price-high': return list.sort((a, b) => parsePrice(b.price) - parsePrice(a.price));
+      case 'price-low': return list.sort((a, b) => effective(a) - effective(b));
+      case 'price-high': return list.sort((a, b) => effective(b) - effective(a));
       case 'name': return list.sort((a, b) => a.name.localeCompare(b.name));
       default: return list;
     }
   };
 
   protected readonly cartCount = () => this.cartItems().reduce((sum, i) => sum + i.qty, 0);
-  protected readonly cartSubtotal = () => this.cartItems().reduce((sum, i) => sum + (this.priceNumber(i.product.price) * i.qty), 0);
+  protected readonly cartSubtotal = () => this.cartItems().reduce((sum, i) => sum + (this.priceNumber(this.effectivePrice(i.product)) * i.qty), 0);
 
   constructor(private http: HttpClient) {}
 
@@ -134,9 +139,24 @@ export class Home implements OnInit {
     });
   }
 
-  protected openProduct(product: Product): void { this.selectedProduct.set(product); }
+  protected openProduct(product: Product): void { this.selectedQty.set(1); this.selectedProduct.set(product); }
   protected closeProduct(): void { this.selectedProduct.set(null); }
-  protected addSelectedToCart(): void { const p = this.selectedProduct(); if (p) { this.addToCart(p); this.closeProduct(); } }
+  protected addSelectedToCart(): void {
+    const p = this.selectedProduct();
+    if (p && this.isAvailable(p)) { this.addToCart(p, this.selectedQty()); this.closeProduct(); }
+  }
+  protected setSelectedQty(raw: string | number): void {
+    const n = Math.floor(Number(raw));
+    if (Number.isFinite(n) && n >= 1) this.selectedQty.set(Math.min(99, n));
+  }
+
+  protected effectivePrice(product: Product): string {
+    return (product.discountPrice || '').trim() || product.price;
+  }
+
+  protected hasDiscount(product: Product): boolean {
+    return !!(product.discountPrice || '').trim() && this.priceNumber(product.discountPrice || '') > 0;
+  }
 
   protected displayPrice(price: string): string {
     const n = this.priceNumber(price);
@@ -151,16 +171,26 @@ export class Home implements OnInit {
     return Number(String(price || '').replace(/[^0-9.]/g, '')) || 0;
   }
 
-  protected addToCart(product: Product): void {
+  protected isAvailable(product: Product): boolean {
+    return product.available !== false;
+  }
+
+  protected addToCart(product: Product, qty = 1): void {
+    if (!this.isAvailable(product)) {
+      this.showCartNotice(`${product.name} is currently unavailable`);
+      return;
+    }
+    const addQty = Math.min(99, Math.max(1, Math.floor(Number(qty) || 1)));
     const items = this.cartItems();
     const existing = items.find((i) => i.product.id === product.id);
     if (existing) {
-      this.cartItems.set(items.map((i) => i.product.id === product.id ? { ...i, qty: i.qty + 1 } : i));
+      this.cartItems.set(items.map((i) => i.product.id === product.id ? { ...i, qty: Math.min(99, i.qty + addQty) } : i));
+      this.showCartNotice(`${product.name} quantity updated in cart`);
     } else {
-      this.cartItems.set([...items, { product, qty: 1 }]);
+      this.cartItems.set([...items, { product, qty: addQty }]);
+      this.showCartNotice(`${product.name} added to cart`);
     }
     this.persistCart();
-    this.showCartNotice(`${product.name} added to cart`);
     this.justAddedId.set(product.id);
     if (this.justAddedTimer) clearTimeout(this.justAddedTimer);
     if (this.isBrowser) {
@@ -173,7 +203,7 @@ export class Home implements OnInit {
     this.cartNotice.set(message);
     if (this.cartNoticeTimer) clearTimeout(this.cartNoticeTimer);
     if (this.isBrowser) {
-      this.cartNoticeTimer = setTimeout(() => this.cartNotice.set(''), 2600);
+      this.cartNoticeTimer = setTimeout(() => this.cartNotice.set(''), 1600);
     }
   }
 
@@ -190,13 +220,21 @@ export class Home implements OnInit {
     this.persistCart();
   }
 
+  protected setQty(productId: string, raw: string | number): void {
+    const n = Math.floor(Number(raw));
+    if (!Number.isFinite(n) || n < 1) return;
+    const qty = Math.min(99, n);
+    this.cartItems.set(this.cartItems().map((i) => i.product.id === productId ? { ...i, qty } : i));
+    this.persistCart();
+  }
+
   protected removeFromCart(productId: string): void {
     this.cartItems.set(this.cartItems().filter((i) => i.product.id !== productId));
     this.persistCart();
   }
 
   protected itemLineTotal(item: CartItem): number {
-    return this.priceNumber(item.product.price) * item.qty;
+    return this.priceNumber(this.effectivePrice(item.product)) * item.qty;
   }
 
   protected openCart(): void { this.cartOpen.set(true); this.checkoutOpen.set(false); }
@@ -217,8 +255,6 @@ export class Home implements OnInit {
     if (!items.length) return;
     this.orderForm.product = items.map((i) => `${i.product.name} x${i.qty}`).join(', ');
     this.orderForm.quantity = items.reduce((s, i) => s + i.qty, 0);
-    const noteParts = items.map((i) => `${i.product.name} (${i.product.price}) x${i.qty}`);
-    if (!this.orderForm.note) this.orderForm.note = noteParts.join('; ');
   }
 
   protected resetAfterSuccess(): void {
@@ -233,15 +269,27 @@ export class Home implements OnInit {
     if (this.cartItems().length === 0) { this.orderError.set('Your cart is empty.'); return; }
     this.syncOrderProductFromCart();
 
-    const { customerName, phone, product } = this.orderForm;
-    if (!customerName.trim() || !phone.trim() || !product.trim()) {
-      this.orderError.set('Please fill in your name, phone number, and make sure your cart has items.');
+    const { customerName, phone, email, product } = this.orderForm;
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((email || '').trim());
+    if (!customerName.trim() || !phone.trim() || !email.trim() || !product.trim()) {
+      this.orderError.set('Please fill in your name, WhatsApp number, email, and make sure your cart has items.');
+      return;
+    }
+    if (!emailOk) {
+      this.orderError.set('Please enter a valid email address for your receipt.');
+      return;
+    }
+    const normalizedPhone = formatPhone(phone);
+    if (!normalizePhoneDigits(phone)) {
+      this.orderError.set('Please enter a valid WhatsApp number with country code (e.g. 0712 345 678 or +255 712 345 678).');
       return;
     }
     if (this.orderForm.deliveryMethod === 'Delivery' && !this.orderForm.address.trim()) {
       this.orderError.set('Please enter a delivery address.');
       return;
     }
+
+    const paymentMethod = 'To be confirmed';
 
     const items = this.cartItems().map((i) => ({
       name: i.product.name,
@@ -251,17 +299,18 @@ export class Home implements OnInit {
       category: i.product.category,
       lineTotal: this.itemLineTotal(i),
     }));
+    // Keep cart metadata internally (not a user-facing note).
     const meta = {
       ab_cart: {
         items,
         subtotal: this.cartSubtotal(),
-        payment: 'To be confirmed on WhatsApp',
+        payment: paymentMethod,
         paymentNumber: '',
-        customerNote: this.orderForm.note?.trim() || '',
       },
     };
     const payload = {
       ...this.orderForm,
+      phone: normalizedPhone,
       quantity: Math.max(1, Number(this.orderForm.quantity) || 1),
       note: JSON.stringify(meta),
     };
@@ -274,12 +323,12 @@ export class Home implements OnInit {
         const s = String(v ?? '');
         return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
       };
-      const header = ['invoice_no', 'date', 'customer_name', 'phone', 'email', 'delivery', 'address', 'item', 'qty', 'unit_price', 'line_total_tsh', 'order_total_tsh', 'note', 'payment_status'];
+      const header = ['invoice_no', 'date', 'customer_name', 'phone', 'email', 'delivery', 'address', 'item', 'qty', 'unit_price', 'line_total_tsh', 'order_total_tsh', 'payment_method', 'payment_phone', 'payment_status'];
       const rows = items.map((it) => [
         `AB-${ref}`,
         date,
         customerName.trim(),
-        phone.trim(),
+        normalizedPhone,
         this.orderForm.email?.trim() || '',
         this.orderForm.deliveryMethod,
         this.orderForm.address?.trim() || '',
@@ -288,14 +337,16 @@ export class Home implements OnInit {
         it.price,
         it.lineTotal,
         total,
-        this.orderForm.note?.trim() || '',
-        'To be confirmed on WhatsApp',
+        paymentMethod,
+        '',
+        'Pending',
       ]);
       const csv = [header.join(','), ...rows.map((r) => r.map(csvEscape).join(','))].join('\n');
       return {
         csv,
         fileName: `AB-order-${ref}.csv`,
-        waUrl: 'https://wa.me/' + this.whatsappNumber + '?text=' + encodeURIComponent(csv),
+        // Direct chat only — no CSV / "@" text appended to the WhatsApp link.
+        waUrl: this.whatsAppChatLink(this.contactNumbers[0]),
       };
     };
 
@@ -306,19 +357,19 @@ export class Home implements OnInit {
       next: (res) => {
         this.submitting.set(false);
         const wa = buildWhatsAppOrder(res.orderId);
-        this.orderSuccess.set({ orderId: res.orderId, name: this.orderForm.customerName, product: this.orderForm.product, waUrl: wa.waUrl, csv: wa.csv, fileName: wa.fileName });
+        this.orderSuccess.set({ orderId: res.orderId, name: this.orderForm.customerName, phone: normalizedPhone, product: this.orderForm.product, waUrl: wa.waUrl, csv: wa.csv, fileName: wa.fileName });
         this.cartItems.set([]);
         this.persistCart();
-        this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
+        this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '' };
       },
       error: () => {
         this.submitting.set(false);
         // Still allow WhatsApp sending so the order is not lost.
         const wa = buildWhatsAppOrder('');
-        this.orderSuccess.set({ orderId: '', name: customerName, product, waUrl: wa.waUrl, csv: wa.csv, fileName: wa.fileName });
+        this.orderSuccess.set({ orderId: '', name: customerName, phone: normalizedPhone, product, waUrl: wa.waUrl, csv: wa.csv, fileName: wa.fileName });
         this.cartItems.set([]);
         this.persistCart();
-        this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '', note: '' };
+        this.orderForm = { customerName: '', phone: '', email: '', product: '', quantity: 1, sizeLength: '', color: '', deliveryMethod: 'Pickup', address: '' };
       },
     });
   }

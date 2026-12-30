@@ -5,11 +5,14 @@ import {
   writeResponseToNodeResponse,
 } from '@angular/ssr/node';
 import express from 'express';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { neon, NeonQueryFunction } from '@neondatabase/serverless';
+import { S3Client, HeadBucketCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { configureWebPush, getVapidPublicKey, isWebPushConfigured, sendWebPush } from './server/webpush';
 
 // Load sharp only when an image actually needs resizing. A missing native
 // binary must never break the whole API (including sign-in).
@@ -21,12 +24,30 @@ async function getSharp(): Promise<SharpModule['default'] | null> {
   catch (e) { console.error('Image optimization unavailable:', e); return null; }
 }
 
-const browserDistFolder = join(import.meta.dirname, '../browser');
+const serverDir = typeof import.meta.dirname === 'string'
+  ? import.meta.dirname
+  : typeof import.meta.url === 'string'
+    ? dirname(fileURLToPath(import.meta.url))
+    : '';
+const browserDistFolder = serverDir ? join(serverDir, '../browser') : '';
+// Cloudflare Workers' nodejs_compat does not implement node:tty, which some
+// bundled Node dependencies probe at import time. Provide a safe no-op module.
+try {
+  const Module = (await import('node:module')).default as any;
+  const origLoad = Module._load;
+  Module._load = function (request: string, parent: any, isMain: boolean) {
+    if (request === 'node:tty' || request === 'tty') {
+      return { isatty: () => false, default: { isatty: () => false } };
+    }
+    return origLoad.apply(this, [request, parent, isMain]);
+  };
+} catch {}
+
 const app = express();
 const angularApp = new AngularNodeAppEngine();
 app.use(express.json({ limit: '8mb' }));
 
-type OrderStatus = 'new' | 'contacted' | 'completed' | 'cancelled';
+type OrderStatus = 'new' | 'contacted' | 'completed' | 'delivered' | 'cancelled';
 type UserRole = 'admin' | 'customer';
 
 interface Order {
@@ -61,10 +82,12 @@ interface Product {
   name: string;
   category: string;
   price: string;
+  discountPrice: string;
   image: string;
   description: string;
   note: string;
   featured: boolean;
+  available: boolean;
 }
 
 const dataDir = join(process.cwd(), 'data');
@@ -78,12 +101,18 @@ const DEFAULT_ADMIN_PASSWORD = 'abhair2026';
 const ADMIN_EMAIL = (process.env['ADMIN_EMAIL'] || DEFAULT_ADMIN_EMAIL).toLowerCase();
 const ADMIN_PASSWORD = process.env['ADMIN_PASSWORD'] || DEFAULT_ADMIN_PASSWORD;
 const ADMIN_NAME = process.env['ADMIN_NAME'] || 'A.B Admin';
+// Hardcoded default credentials are only a local-dev convenience. Once a real
+// ADMIN_PASSWORD secret is configured on Cloudflare, they must not be accepted.
+const allowDefaultAdmin = !process.env['ADMIN_PASSWORD'] || process.env['ADMIN_PASSWORD'] === DEFAULT_ADMIN_PASSWORD;
 
 // Stateless admin token: works even when no database/file store is available
-// (e.g. a Vercel function without DATABASE_URL). The signature uses a fixed
-// secret so tokens stay valid if the password is rotated later.
-const ADMIN_TOKEN_SECRET = 'ab-hair-admin-session-v1';
+// (e.g. a Vercel function without DATABASE_URL). The HMAC key is derived from
+// server-side secrets so tokens cannot be forged from this public source code.
 const ADMIN_EMAILS = new Set([ADMIN_EMAIL, DEFAULT_ADMIN_EMAIL].map((e) => e.toLowerCase()));
+function adminTokenKey(): string {
+  return process.env['ADMIN_TOKEN_SECRET']
+    || `${process.env['ADMIN_PASSWORD'] || DEFAULT_ADMIN_PASSWORD}:${process.env['DATABASE_URL'] || process.env['POSTGRES_URL'] || process.env['NEON_DATABASE_URL'] || ''}:ab-hair-admin-session-v2`;
+}
 function adminSessionUser(email: string): User {
   return { id: 'admin', createdAt: new Date().toISOString(), name: ADMIN_NAME, email, phone: '', passwordHash: '', role: 'admin' };
 }
@@ -95,8 +124,8 @@ function fromB64url(value: string): Buffer {
   return Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 }
 function makeAdminToken(email: string): string {
-  const payload = b64url(JSON.stringify({ email, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
-  const sig = b64url(createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest());
+  const payload = b64url(JSON.stringify({ email, jti: randomBytes(16).toString('hex'), exp: Date.now() + 24 * 60 * 60 * 1000 }));
+  const sig = b64url(createHmac('sha256', adminTokenKey()).update(payload).digest());
   return `adm.${payload}.${sig}`;
 }
 function readAdminToken(token: string): boolean {
@@ -105,7 +134,7 @@ function readAdminToken(token: string): boolean {
   if (parts.length !== 3) return false;
   const payload = parts[1];
   const sig = parts[2];
-  const expected = b64url(createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest());
+  const expected = b64url(createHmac('sha256', adminTokenKey()).update(payload).digest());
   if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return false;
   try {
     const data = JSON.parse(fromB64url(payload).toString('utf8')) as { email?: string; exp?: number };
@@ -114,6 +143,386 @@ function readAdminToken(token: string): boolean {
 }
 
 const DATABASE_URL = process.env['DATABASE_URL'] || process.env['POSTGRES_URL'] || process.env['NEON_DATABASE_URL'] || '';
+
+// Neon service env vars (provisioned by `neon deploy` / pulled into .env.local)
+const NEON_BRANCH = process.env['NEON_BRANCH'] || '';
+const NEON_FUNCTION_HOST_SUFFIX = process.env['NEON_FUNCTION_HOST_SUFFIX'] || '';
+const NEON_REALTIME_URL = process.env['NEON_REALTIME_URL'] || '';
+const NEON_REALTIME_SECRET = process.env['NEON_REALTIME_SECRET'] || '';
+const NEON_AI_GATEWAY_TOKEN = process.env['NEON_AI_GATEWAY_TOKEN'] || '';
+const NEON_AI_GATEWAY_BASE_URL = process.env['NEON_AI_GATEWAY_BASE_URL'] || '';
+const AWS_ACCESS_KEY_ID = process.env['AWS_ACCESS_KEY_ID'] || '';
+const AWS_SECRET_ACCESS_KEY = process.env['AWS_SECRET_ACCESS_KEY'] || '';
+const AWS_ENDPOINT_URL_S3 = process.env['AWS_ENDPOINT_URL_S3'] || '';
+const AWS_REGION = process.env['AWS_REGION'] || 'us-east-2';
+const NEON_UPLOADS_BUCKET = process.env['NEON_UPLOADS_BUCKET'] || 'uploads';
+
+// Automatic post-order WhatsApp confirmation via Meta WhatsApp Cloud API.
+// WhatsApp confirmation is sent to the customer's WhatsApp number (Meta Cloud API).
+// number supplied by the customer when placing the order.
+const WHATSAPP_ACCESS_TOKEN = process.env['WHATSAPP_ACCESS_TOKEN'] || '';
+const WHATSAPP_PHONE_NUMBER_ID = process.env['WHATSAPP_PHONE_NUMBER_ID'] || '';
+const WHATSAPP_API_VERSION = process.env['WHATSAPP_API_VERSION'] || 'v21.0';
+const WHATSAPP_TEMPLATE_NAME = process.env['WHATSAPP_TEMPLATE_NAME'] || '';
+const WHATSAPP_TEMPLATE_LANGUAGE = process.env['WHATSAPP_TEMPLATE_LANGUAGE'] || 'en';
+const WHATSAPP_BUSINESS_NUMBER = process.env['WHATSAPP_BUSINESS_NUMBER'] || '';
+
+const RESEND_API_KEY = process.env['RESEND_API_KEY'] || '';
+const EMAIL_FROM = process.env['EMAIL_FROM'] || 'A.B Hair & Cosmetics <onboarding@resend.dev>';
+const OWNER_NOTIFY_EMAIL = process.env['OWNER_NOTIFY_EMAIL'] || process.env['ADMIN_EMAIL'] || '';
+
+const VAPID_PUBLIC_KEY = process.env['VAPID_PUBLIC_KEY'] || '';
+const VAPID_PRIVATE_KEY = process.env['VAPID_PRIVATE_KEY'] || '';
+const VAPID_SUBJECT = process.env['VAPID_SUBJECT'] || 'mailto:admin@abhairandcosmetics.co.tz';
+
+const webPushConfigured = configureWebPush(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+
+function escHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function emailRecipients(value: string): string[] {
+  return value.split(',').map((v) => v.trim()).filter(Boolean);
+}
+
+async function sendResendEmail(to: string[], subject: string, html: string): Promise<'sent' | 'skipped' | 'failed'> {
+  if (!RESEND_API_KEY) return 'skipped';
+  const recipients = to.filter(Boolean);
+  if (!recipients.length) return 'skipped';
+  try {
+    const res = await withTimeout(fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ from: EMAIL_FROM, to: recipients, subject, html }),
+    }), 8000, 'Resend email');
+    if (!res.ok) {
+      console.error('Resend email failed:', res.status, (await res.text()).slice(0, 300));
+      return 'failed';
+    }
+    return 'sent';
+  } catch (e: any) {
+    console.error('Resend email error:', String(e?.message || e).slice(0, 200));
+    return 'failed';
+  }
+}
+
+function orderRef(order: Order): string {
+  return `AB-${String(order.id || '').slice(0, 8).toUpperCase()}`;
+}
+
+function parseInternalCart(note: string): { items: Array<{ name: string; qty: number; price: string; lineTotal: number }>; subtotal: number; payment: string; plainNote: string } {
+  const raw = String(note || '').trim();
+  if (!raw) return { items: [], subtotal: 0, payment: '', plainNote: '' };
+  if (raw.startsWith('{')) {
+    try {
+      const cart = JSON.parse(raw)?.ab_cart;
+      if (cart && Array.isArray(cart.items)) {
+        const items = cart.items.map((it: any) => {
+          const qty = Math.max(1, Number(it?.qty) || 1);
+          const price = String(it?.price || '');
+          const unit = Number(String(price).replace(/[^0-9.]/g, '')) || 0;
+          return {
+            name: String(it?.name || ''),
+            qty,
+            price,
+            lineTotal: Number(it?.lineTotal) || unit * qty,
+          };
+        }).filter((it: any) => it.name);
+        return {
+          items,
+          subtotal: Number(cart.subtotal) || items.reduce((s: number, it: any) => s + it.lineTotal, 0),
+          payment: String(cart.payment || ''),
+          plainNote: '',
+        };
+      }
+    } catch {
+      // Not valid JSON — treat as a plain-text note below.
+    }
+    return { items: [], subtotal: 0, payment: '', plainNote: '' };
+  }
+  return { items: [], subtotal: 0, payment: '', plainNote: raw };
+}
+
+function formatOrderEmail(order: Order, heading: string, intro: string): string {
+  const ref = orderRef(order);
+  const cart = parseInternalCart(order.note);
+  const rows: Array<[string, string]> = [
+    ['Order ref', ref],
+    ['Customer', order.customerName],
+    ['Phone', formatOrderPhone(order.phone) || order.phone],
+    ['Email', order.email || '-'],
+    ['Product', order.product],
+    ['Quantity', String(order.quantity || 1)],
+    ['Delivery', order.deliveryMethod || 'Pickup'],
+    ['Address', order.address || '-'],
+    ['Status', order.status],
+  ];
+  if (cart.payment) rows.push(['Payment', cart.payment]);
+  if (cart.plainNote) rows.push(['Note', cart.plainNote]);
+  const table = rows.map(([k, v]) => `<tr><td style="padding:6px 10px;border:1px solid #eee;color:#666;">${escHtml(k)}</td><td style="padding:6px 10px;border:1px solid #eee;color:#111;">${escHtml(v)}</td></tr>`).join('');
+  const itemsHtml = cart.items.length > 0
+    ? `<h3 style="margin:20px 0 8px;font-size:15px;color:#111">Order items</h3>
+       <table style="border-collapse:collapse;width:100%;font-size:14px">
+         <tr><th style="padding:6px 10px;border:1px solid #eee;text-align:left;color:#666;">Item</th><th style="padding:6px 10px;border:1px solid #eee;text-align:right;color:#666;">Qty</th><th style="padding:6px 10px;border:1px solid #eee;text-align:right;color:#666;">Total</th></tr>
+         ${cart.items.map((it) => `<tr><td style="padding:6px 10px;border:1px solid #eee;color:#111;">${escHtml(it.name)}</td><td style="padding:6px 10px;border:1px solid #eee;text-align:right;color:#111;">${it.qty}</td><td style="padding:6px 10px;border:1px solid #eee;text-align:right;color:#111;">${it.lineTotal ? `TZS ${it.lineTotal.toLocaleString('en-US')}` : '-'}</td></tr>`).join('')}
+         ${cart.subtotal ? `<tr><td colspan="2" style="padding:8px 10px;border:1px solid #eee;text-align:right;font-weight:700;color:#111;">Order total</td><td style="padding:8px 10px;border:1px solid #eee;text-align:right;font-weight:700;color:#111;">TZS ${cart.subtotal.toLocaleString('en-US')}</td></tr>` : ''}
+       </table>`
+    : '';
+  return `<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#222">
+    <h2 style="margin:0 0 8px;color:#111">${escHtml(heading)}</h2>
+    <p style="margin:0 0 16px;line-height:1.6">${escHtml(intro)}</p>
+    <table style="border-collapse:collapse;width:100%;font-size:14px">${table}</table>
+    ${itemsHtml}
+    <p style="margin:16px 0 0;line-height:1.6;color:#555">A.B Hair & Cosmetics will contact you on your WhatsApp number for confirmation/payment details. Online payment methods are coming soon.</p>
+  </div>`;
+}
+
+async function notifyOwnerOrderEmail(order: Order): Promise<'sent' | 'skipped' | 'failed'> {
+  const to = emailRecipients(OWNER_NOTIFY_EMAIL);
+  if (!to.length) return 'skipped';
+  const ref = orderRef(order);
+  const subject = `New order ${ref} - ${order.customerName}`;
+  const html = formatOrderEmail(order, `New order ${ref}`, `A new order has been placed and needs attention.`);
+  return sendResendEmail(to, subject, html);
+}
+
+async function sendCustomerOrderEmail(order: Order, subject: string, intro: string): Promise<'sent' | 'skipped' | 'failed'> {
+  const to = emailRecipients(order.email || '');
+  if (!to.length) return 'skipped';
+  const html = formatOrderEmail(order, subject, intro);
+  return sendResendEmail(to, subject, html);
+}
+
+async function notifyOrderEmails(order: Order): Promise<{ owner: string; customer: string }> {
+  const owner = await notifyOwnerOrderEmail(order);
+  const customer = await sendCustomerOrderEmail(order, `Order received (${orderRef(order)})`, `Thank you ${order.customerName}. We received your order. We will contact you on ${formatOrderPhone(order.phone) || order.phone} (WhatsApp/call) to confirm your order and delivery/payment details.`);
+  return { owner, customer };
+}
+
+async function notifyOrderStatusEmail(order: Order): Promise<'sent' | 'skipped' | 'failed'> {
+  const ref = orderRef(order);
+  const map: Record<OrderStatus, { subject: string; intro: string } | null> = {
+    new: null,
+    contacted: { subject: `Order update ${ref}`, intro: `We have contacted you about your order ${ref}. If you need help, reply to this email or contact A.B Hair & Cosmetics on WhatsApp.` },
+    completed: { subject: `Order completed ${ref}`, intro: `Your order ${ref} is completed/ready. Thank you for shopping with A.B Hair & Cosmetics.` },
+    delivered: { subject: `Order delivered ${ref}`, intro: `Your order ${ref} has been delivered/received. Thank you for shopping with A.B Hair & Cosmetics.` },
+    cancelled: { subject: `Order cancelled ${ref}`, intro: `Your order ${ref} has been cancelled. Please contact A.B Hair & Cosmetics if this was a mistake.` },
+  };
+  const msg = map[order.status];
+  if (!msg) return 'skipped';
+  return sendCustomerOrderEmail(order, msg.subject, msg.intro);
+}
+
+type PushSubscriptionRow = { endpoint: string; p256dh: string; auth: string };
+
+async function savePushSubscription(sub: any, userId?: string | null): Promise<void> {
+  const endpoint = clean(sub?.endpoint, 1000);
+  const p256dh = clean(sub?.keys?.p256dh, 500);
+  const auth = clean(sub?.keys?.auth, 500);
+  if (!endpoint || !p256dh || !auth) throw new Error('Invalid push subscription.');
+  // Stateless admin sessions use the non-UUID id "admin"; user_id is a UUID FK.
+  const ownerId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(userId || ''))
+    ? String(userId)
+    : null;
+  if (useNeon && sql) {
+    await sql`insert into push_subscriptions (endpoint, p256dh, auth, user_id)
+      values (${endpoint}, ${p256dh}, ${auth}, ${ownerId})
+      on conflict (endpoint) do update set p256dh=excluded.p256dh, auth=excluded.auth, user_id=excluded.user_id`;
+    return;
+  }
+  const file = join(dataDir, 'push-subscriptions.json');
+  const list = (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8') || '[]') : []) as any[];
+  const next = list.filter((x) => x?.endpoint !== endpoint);
+  next.unshift({ endpoint, p256dh, auth, userId: ownerId, createdAt: new Date().toISOString() });
+  writeFileSync(file, JSON.stringify(next, null, 2));
+}
+
+async function listPushSubscriptions(): Promise<PushSubscriptionRow[]> {
+  if (useNeon && sql) {
+    const rows = await sql`select endpoint, p256dh, auth from push_subscriptions` as any[];
+    return rows.map((r) => ({ endpoint: String(r.endpoint || ''), p256dh: String(r.p256dh || ''), auth: String(r.auth || '') })).filter(r => r.endpoint && r.p256dh && r.auth);
+  }
+  const file = join(dataDir, 'push-subscriptions.json');
+  const list = (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8') || '[]') : []) as any[];
+  return list.map((r) => ({ endpoint: String(r.endpoint || ''), p256dh: String(r.p256dh || ''), auth: String(r.auth || '') })).filter(r => r.endpoint && r.p256dh && r.auth);
+}
+
+async function removePushSubscription(endpoint: string): Promise<void> {
+  if (!endpoint) return;
+  if (useNeon && sql) { await sql`delete from push_subscriptions where endpoint=${endpoint}`; return; }
+  const file = join(dataDir, 'push-subscriptions.json');
+  const list = (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8') || '[]') : []) as any[];
+  writeFileSync(file, JSON.stringify(list.filter((x) => x?.endpoint !== endpoint), null, 2));
+}
+
+async function sendAdminPush(title: string, body: string, url = '/admin'): Promise<{ sent: number; failed: number; configured: boolean; status?: number; error?: string }> {
+  if (!webPushConfigured) return { sent: 0, failed: 0, configured: false };
+  const subs = await listPushSubscriptions();
+  if (!subs.length) return { sent: 0, failed: 0, configured: true };
+  const payload = JSON.stringify({ title, body, url });
+  let sent = 0; let failed = 0; let status: number | undefined; let lastError = '';
+  await Promise.all(subs.map(async (sub) => {
+    try {
+      await sendWebPush({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload);
+      sent++;
+    } catch (e: any) {
+      failed++;
+      status = e?.statusCode || e?.status;
+      lastError = String(e?.message || e).slice(0, 200);
+      if (status === 404 || status === 410) {
+        try { await removePushSubscription(sub.endpoint); } catch {}
+      } else {
+        console.error('Push send failed:', status, String(e?.body || e?.message || e).slice(0, 200));
+      }
+    }
+  }));
+  return { sent, failed, configured: true, status, error: lastError };
+}
+
+async function notifyAdminNewOrderPush(order: Order): Promise<{ sent: number; failed: number; configured: boolean } | { skipped: true; configured: boolean }> {
+  if (!webPushConfigured) return { skipped: true, configured: false };
+  const ref = orderRef(order);
+  return sendAdminPush('New order received', `${ref} • ${order.customerName} • ${order.product} x${order.quantity}`, '/admin');
+}
+
+
+function normalizePhoneDigits(raw: string): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  // Tanzanian local format (0716974357 or 716974357) -> 255716974357
+  if (digits.startsWith('0') && digits.length === 10) return '255' + digits.slice(1);
+  if (digits.startsWith('255') && digits.length === 12) return digits;
+  if (digits.length === 9 && !digits.startsWith('0')) return '255' + digits;
+  // International numbers, never a local number missing its country code.
+  if (digits.length >= 9 && digits.length <= 15 && !digits.startsWith('0')) return digits;
+  return '';
+}
+
+function formatOrderPhone(raw: string): string {
+  const digits = normalizePhoneDigits(raw);
+  return digits ? `+${digits}` : '';
+}
+
+function normalizeCustomerPhone(raw: string): string {
+  return normalizePhoneDigits(raw);
+}
+
+async function notifyOrderOnWhatsApp(order: Order): Promise<'sent' | 'skipped' | 'failed'> {
+  if (!WHATSAPP_ACCESS_TOKEN || !WHATSAPP_PHONE_NUMBER_ID) return 'skipped';
+  const to = normalizeCustomerPhone(order.phone);
+  if (!to) { console.error('WhatsApp order notification skipped: invalid customer phone.'); return 'skipped'; }
+
+  const ref = `AB-${order.id.slice(0, 8).toUpperCase()}`;
+  const body: Record<string, unknown> = {
+    messaging_product: 'whatsapp',
+    to,
+    ...(WHATSAPP_TEMPLATE_NAME
+      ? {
+          type: 'template',
+          template: {
+            name: WHATSAPP_TEMPLATE_NAME,
+            language: { code: WHATSAPP_TEMPLATE_LANGUAGE },
+            components: [{
+              type: 'body',
+              parameters: [
+                { type: 'text', text: order.customerName },
+                { type: 'text', text: ref },
+                { type: 'text', text: order.product },
+              ],
+            }],
+          },
+        }
+      : {
+          type: 'text',
+          text: `Hello ${order.customerName}, we received your A.B Hair & Cosmetics order (${ref}): ${order.product} x${order.quantity}. We will contact you on this WhatsApp number shortly to confirm your order and payment details. Online payment methods coming soon.`,
+        }),
+  };
+
+  try {
+    const res = await withTimeout(fetch(`https://graph.facebook.com/${WHATSAPP_API_VERSION}/${WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${WHATSAPP_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }), 8000, 'WhatsApp order notification');
+    if (!res.ok) {
+      console.error('WhatsApp order notification failed:', res.status, (await res.text()).slice(0, 300));
+      return 'failed';
+    }
+    return 'sent';
+  } catch (e: any) {
+    console.error('WhatsApp order notification error:', String(e?.message || e).slice(0, 200));
+    return 'failed';
+  }
+}
+
+let s3: S3Client | null = null;
+if (AWS_ACCESS_KEY_ID && AWS_SECRET_ACCESS_KEY && AWS_ENDPOINT_URL_S3) {
+  try {
+    s3 = new S3Client({
+      region: AWS_REGION,
+      endpoint: AWS_ENDPOINT_URL_S3,
+      credentials: { accessKeyId: AWS_ACCESS_KEY_ID, secretAccessKey: AWS_SECRET_ACCESS_KEY },
+      forcePathStyle: true,
+    });
+  } catch (e) { console.error('Neon Object Storage client init failed:', e); }
+}
+const useNeonStorage = !!s3;
+
+async function neonStorageCheck(): Promise<{ ok: boolean; message: string }> {
+  if (!s3) return { ok: false, message: 'Object Storage not configured.' };
+  const key = `healthchecks/${Date.now()}-${randomUUID()}.txt`;
+  try {
+    await s3.send(new PutObjectCommand({ Bucket: NEON_UPLOADS_BUCKET, Key: key, Body: 'ok', ContentType: 'text/plain' }));
+    await s3.send(new HeadBucketCommand({ Bucket: NEON_UPLOADS_BUCKET }));
+    return { ok: true, message: `Bucket "${NEON_UPLOADS_BUCKET}" reachable (write verified).` };
+  } catch (e: any) {
+    return { ok: false, message: String(e?.message || e).slice(0, 200) };
+  }
+}
+
+async function neonFunctionCheck(): Promise<{ ok: boolean; message: string; url?: string }> {
+  if (!NEON_FUNCTION_HOST_SUFFIX || !NEON_BRANCH) return { ok: false, message: 'Function host/branch env not configured.' };
+  const url = `https://${NEON_BRANCH_ID_FALLBACK()}-hello${NEON_FUNCTION_HOST_SUFFIX}/`;
+  try {
+    const res = await withTimeout(fetch(url), 8000, 'Neon Function');
+    const text = await res.text();
+    return { ok: res.ok, message: text.slice(0, 120), url };
+  } catch (e: any) {
+    return { ok: false, message: String(e?.message || e).slice(0, 200), url };
+  }
+}
+
+function NEON_BRANCH_ID_FALLBACK(): string { return process.env['NEON_BRANCH_ID'] || ''; }
+
+async function neonAiGatewayCheck(): Promise<{ ok: boolean; message: string }> {
+  if (!NEON_AI_GATEWAY_BASE_URL || !NEON_AI_GATEWAY_TOKEN) return { ok: false, message: 'AI Gateway not configured.' };
+  try {
+    const res = await withTimeout(fetch(`${NEON_AI_GATEWAY_BASE_URL}/v1/models`, {
+      headers: { Authorization: `Bearer ${NEON_AI_GATEWAY_TOKEN}` },
+    }), 8000, 'Neon AI Gateway');
+    if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
+    const data = await res.json() as any;
+    const count = Array.isArray(data?.data) ? data.data.length : 0;
+    return { ok: true, message: `Models available: ${count}` };
+  } catch (e: any) {
+    return { ok: false, message: String(e?.message || e).slice(0, 200) };
+  }
+}
+
+function neonRealtimeCheck(): { ok: boolean; message: string } {
+  if (!NEON_REALTIME_URL) return { ok: false, message: 'Realtime URL not configured.' };
+  const hasSecret = !!NEON_REALTIME_SECRET;
+  return { ok: NEON_REALTIME_URL.startsWith('wss://') && hasSecret, message: `URL configured (${NEON_REALTIME_URL.replace(/^(wss:\/\/[^.]+).*/, '$1...')}); secret ${hasSecret ? 'present' : 'missing'}.` };
+}
+
 let sql: NeonQueryFunction<false, false> | null = null;
 // neon() defers URL parsing to the first query, so validate it here. An
 // invalid DATABASE_URL must not break every API route with a 500.
@@ -189,10 +598,12 @@ async function ensureNeonSchema(): Promise<void> {
     name text not null,
     category text not null default 'Hair',
     price text not null default '',
+    discount_price text not null default '',
     image text not null default '',
     description text not null default '',
     note text not null default '',
-    featured boolean not null default true
+    featured boolean not null default true,
+    available boolean not null default true
   )`;
   await sql`create table if not exists orders (
     id uuid primary key default gen_random_uuid(),
@@ -210,19 +621,51 @@ async function ensureNeonSchema(): Promise<void> {
     note text not null default '',
     user_id uuid null references users(id) on delete set null
   )`;
+  await sql`create table if not exists push_subscriptions (
+    id uuid primary key default gen_random_uuid(),
+    created_at timestamptz not null default now(),
+    endpoint text not null unique,
+    p256dh text not null,
+    auth text not null,
+    user_id uuid null references users(id) on delete set null
+  )`;
   await sql`alter table orders add column if not exists size_length text not null default ''`;
   await sql`alter table orders add column if not exists color text not null default ''`;
+  await sql`alter table products add column if not exists available boolean not null default true`;
+  await sql`alter table products add column if not exists discount_price text not null default ''`;
+  // Seed the starter catalogue once on a fresh database so the shop is never empty.
+  const productCount = await sql`select count(*)::int as n from products`;
+  if (!Number((productCount[0] as any)?.['n'] || 0)) {
+    for (const p of defaultProducts()) {
+      await sql`insert into products (name,category,price,discount_price,image,description,note,featured,available) values (${p.name},${p.category},${p.price},${p.discountPrice},${p.image},${p.description},${p.note},${p.featured},${p.available})`;
+    }
+  }
 }
+let neonSchemaReady: Promise<void> | null = null;
+function ensureNeonSchemaOnce(): Promise<void> | null {
+  if (!sql) return null;
+  neonSchemaReady ??= ensureNeonSchema().catch((e) => {
+    neonSchemaReady = null; // allow retry on a later request
+    console.error('Neon schema setup failed:', e);
+  });
+  return neonSchemaReady;
+}
+// In Cloudflare Workers start() never runs, so initialize the schema lazily
+// on the first request (idempotent, cached per isolate).
+app.use(async (_req, _res, next) => {
+  try { await ensureNeonSchemaOnce(); } catch {}
+  next();
+});
 function readJsonFile<T>(file: string, fallback: T): T { try { return JSON.parse(readFileSync(file, 'utf8')) as T; } catch { return fallback; } }
 function writeJsonFile(file: string, value: unknown): void { writeFileSync(file, JSON.stringify(value, null, 2), 'utf8'); }
 
 function defaultProducts(): Product[] {
   const now = new Date().toISOString();
   return [
-    { id: randomUUID(), createdAt: now, name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop', description: 'Natural looking lace front wig', note: 'Natural finish', featured: true },
-    { id: randomUUID(), createdAt: now, name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=65&w=650&auto=format&fit=crop', description: 'Soft body wave bundles', note: 'Soft & full', featured: true },
-    { id: randomUUID(), createdAt: now, name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=65&w=650&auto=format&fit=crop', description: 'Everyday beauty essentials', note: 'Everyday glow', featured: true },
-    { id: randomUUID(), createdAt: now, name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=65&w=650&auto=format&fit=crop', description: 'Lip and face beauty products', note: 'Customer favourite', featured: true },
+    { id: randomUUID(), createdAt: now, name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop', description: 'Natural looking lace front wig', note: 'Natural finish', featured: true, available: true },
+    { id: randomUUID(), createdAt: now, name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=65&w=650&auto=format&fit=crop', description: 'Soft body wave bundles', note: 'Soft & full', featured: true, available: true },
+    { id: randomUUID(), createdAt: now, name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=65&w=650&auto=format&fit=crop', description: 'Everyday beauty essentials', note: 'Everyday glow', featured: true, available: true },
+    { id: randomUUID(), createdAt: now, name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=65&w=650&auto=format&fit=crop', description: 'Lip and face beauty products', note: 'Customer favourite', featured: true, available: true },
   ];
 }
 
@@ -280,10 +723,10 @@ function mapUser(row: any): User {
   return { id: row.id, createdAt: row.created_at || row.createdAt, name: row.name, email: row.email, phone: row.phone || '', passwordHash: row.password_hash || row.passwordHash, role: row.role };
 }
 function mapOrder(row: any): Order {
-  return { id: row.id, createdAt: row.created_at || row.createdAt, status: row.status, customerName: row.customer_name ?? row.customerName, phone: row.phone, email: row.email || '', deliveryMethod: row.delivery_method ?? row.deliveryMethod, address: row.address || '', product: row.product, quantity: row.quantity || 1, note: row.note || '', sizeLength: row.size_length ?? row.sizeLength ?? '', color: row.color ?? '', userId: row.user_id ?? row.userId ?? null };
+  return { id: row.id, createdAt: row.created_at || row.createdAt, status: row.status, customerName: row.customer_name ?? row.customerName, phone: formatOrderPhone(row.phone) || row.phone || '', email: row.email || '', deliveryMethod: row.delivery_method ?? row.deliveryMethod, address: row.address || '', product: row.product, quantity: row.quantity || 1, note: row.note || '', sizeLength: row.size_length ?? row.sizeLength ?? '', color: row.color ?? '', userId: row.user_id ?? row.userId ?? null };
 }
 function mapProduct(row: any): Product {
-  return { id: row.id, createdAt: row.created_at || row.createdAt, name: row.name, category: row.category, price: row.price, image: row.image || '', description: row.description || '', note: row.note || '', featured: !!row.featured };
+  return { id: row.id, createdAt: row.created_at || row.createdAt, name: row.name, category: row.category, price: row.price, discountPrice: row.discount_price ?? row.discountPrice ?? '', image: row.image || '', description: row.description || '', note: row.note || '', featured: !!row.featured, available: row.available !== false };
 }
 function productImageUrl(product: Product): string {
   const img = String(product.image || '').trim();
@@ -295,14 +738,27 @@ function publicProduct(product: Product): Product {
 }
 
 /* Local store helpers */
-function readUsersLocal(): User[] { ensureStore(); const v = readJsonFile<unknown>(usersFile, []); return Array.isArray(v) ? (v as User[]) : []; }
-function writeUsersLocal(users: User[]) { ensureStore(); writeJsonFile(usersFile, users); }
-function readSessionsLocal(): Session[] { ensureStore(); const v = readJsonFile<unknown>(sessionsFile, []); return Array.isArray(v) ? (v as Session[]) : []; }
-function writeSessionsLocal(s: Session[]) { ensureStore(); writeJsonFile(sessionsFile, s); }
-function readOrdersLocal(): Order[] { ensureStore(); const v = readJsonFile<unknown>(ordersFile, []); return Array.isArray(v) ? (v as Order[]) : []; }
-function writeOrdersLocal(o: Order[]) { ensureStore(); writeJsonFile(ordersFile, o); }
-function readProductsLocal(): Product[] { ensureStore(); const v = readJsonFile<unknown>(productsFile, []); if (!Array.isArray(v) || v.length === 0) { const d = defaultProducts(); writeJsonFile(productsFile, d); return d; } return v as Product[]; }
-function writeProductsLocal(p: Product[]) { ensureStore(); writeJsonFile(productsFile, p); }
+function readUsersLocal(): User[] { try { ensureStore(); const v = readJsonFile<unknown>(usersFile, []); return Array.isArray(v) ? (v as User[]) : []; } catch { return []; } }
+function writeUsersLocal(users: User[]) { try { ensureStore(); writeJsonFile(usersFile, users); } catch (e) { console.error('Local users store write skipped:', e); } }
+function readSessionsLocal(): Session[] { try { ensureStore(); const v = readJsonFile<unknown>(sessionsFile, []); return Array.isArray(v) ? (v as Session[]) : []; } catch { return []; } }
+function writeSessionsLocal(s: Session[]) { try { ensureStore(); writeJsonFile(sessionsFile, s); } catch (e) { console.error('Local sessions store write skipped:', e); } }
+function readOrdersLocal(): Order[] { try { ensureStore(); const v = readJsonFile<unknown>(ordersFile, []); return Array.isArray(v) ? (v as Order[]) : []; } catch { return []; } }
+function writeOrdersLocal(o: Order[]) { try { ensureStore(); writeJsonFile(ordersFile, o); } catch (e) { console.error('Local orders store write skipped:', e); } }
+function readProductsLocal(): Product[] {
+  try {
+    ensureStore();
+    const v = readJsonFile<unknown>(productsFile, []);
+    if (!Array.isArray(v) || v.length === 0) {
+      const d = defaultProducts();
+      try { writeJsonFile(productsFile, d); } catch {}
+      return d;
+    }
+    return v as Product[];
+  } catch {
+    return defaultProducts();
+  }
+}
+function writeProductsLocal(p: Product[]) { try { ensureStore(); writeJsonFile(productsFile, p); } catch (e) { console.error('Local products store write skipped:', e); } }
 
 /* Data access */
 async function getUserByEmail(email: string): Promise<User | null> {
@@ -441,16 +897,66 @@ async function listProducts(): Promise<Product[]> {
 async function createProduct(input: Omit<Product, 'id' | 'createdAt'>): Promise<Product> {
   productsCache = null;
   if (useNeon && sql) {
-    const rows = await sql`insert into products (name,category,price,image,description,note,featured) values (${input.name},${input.category},${input.price},${input.image},${input.description},${input.note},${input.featured}) returning *`;
+    const run = () => sql`insert into products (name,category,price,discount_price,image,description,note,featured,available) values (${input.name},${input.category},${input.price},${input.discountPrice},${input.image},${input.description},${input.note},${input.featured},${input.available}) returning *`;
+    let rows;
+    try {
+      rows = await run();
+    } catch (e) {
+      // Self-heal older databases missing newer product columns.
+      await sql`alter table products add column if not exists discount_price text not null default ''`;
+      await sql`alter table products add column if not exists available boolean not null default true`;
+      rows = await run();
+    }
     return mapProduct(rows[0]);
   }
   if (useSupabase && supabase) {
-    const { data, error } = await supabase.from('products').insert({ name: input.name, category: input.category, price: input.price, image: input.image, description: input.description, note: input.note, featured: input.featured }).select('*').single();
+    const { data, error } = await supabase.from('products').insert({ name: input.name, category: input.category, price: input.price, discount_price: input.discountPrice, image: input.image, description: input.description, note: input.note, featured: input.featured, available: input.available }).select('*').single();
     if (error) throw error;
     return mapProduct(data);
   }
   const product: Product = { id: randomUUID(), createdAt: new Date().toISOString(), ...input };
   const products = readProductsLocal(); products.unshift(product); writeProductsLocal(products); return product;
+}
+async function updateProduct(id: string, patch: Partial<Pick<Product, 'name' | 'category' | 'price' | 'discountPrice' | 'image' | 'description' | 'note' | 'featured' | 'available'>>): Promise<Product | null> {
+  productsCache = null;
+  if (useNeon && sql) {
+    const run = async () => {
+      const existing = await getProductById(id);
+      if (!existing) return null;
+      const next = { ...existing, ...patch };
+      const rows = await sql`update products set name=${next.name}, category=${next.category}, price=${next.price}, discount_price=${next.discountPrice}, image=${next.image}, description=${next.description}, note=${next.note}, featured=${next.featured}, available=${next.available} where id=${id} returning *`;
+      return rows[0] ? mapProduct(rows[0]) : null;
+    };
+    try {
+      return await run();
+    } catch (e) {
+      // Self-heal older databases missing newer product columns.
+      await sql`alter table products add column if not exists discount_price text not null default ''`;
+      await sql`alter table products add column if not exists available boolean not null default true`;
+      return await run();
+    }
+  }
+  if (useSupabase && supabase) {
+    const mapped: Record<string, unknown> = {};
+    if (patch.name !== undefined) mapped['name'] = patch.name;
+    if (patch.category !== undefined) mapped['category'] = patch.category;
+    if (patch.price !== undefined) mapped['price'] = patch.price;
+    if (patch.discountPrice !== undefined) mapped['discount_price'] = patch.discountPrice;
+    if (patch.image !== undefined) mapped['image'] = patch.image;
+    if (patch.description !== undefined) mapped['description'] = patch.description;
+    if (patch.note !== undefined) mapped['note'] = patch.note;
+    if (patch.featured !== undefined) mapped['featured'] = patch.featured;
+    if (patch.available !== undefined) mapped['available'] = patch.available;
+    const { data, error } = await supabase.from('products').update(mapped).eq('id', id).select('*').maybeSingle();
+    if (error) throw error;
+    return data ? mapProduct(data) : null;
+  }
+  const products = readProductsLocal();
+  const index = products.findIndex((p) => p.id === id);
+  if (index < 0) return null;
+  products[index] = { ...products[index], ...patch };
+  writeProductsLocal(products);
+  return products[index];
 }
 async function removeProduct(id: string): Promise<boolean> {
   productsCache = null;
@@ -557,8 +1063,40 @@ async function requireAdmin(req: express.Request, res: express.Response): Promis
   return user;
 }
 
+// Best-effort per-isolate rate limiting for abuse-prone public endpoints.
+// Cloudflare's edge WAF provides additional protection across isolates.
+const rateBuckets = new Map<string, number[]>();
+function clientIp(req: express.Request): string {
+  return String(req.header('cf-connecting-ip') || req.header('x-forwarded-for')?.split(',')[0]?.trim() || req.ip || 'unknown').slice(0, 80);
+}
+function rateLimit(name: string, max: number, windowMs: number): express.RequestHandler {
+  return (req, res, next) => {
+    const key = `${name}:${clientIp(req)}`;
+    const now = Date.now();
+    const hits = (rateBuckets.get(key) || []).filter((t) => t > now - windowMs);
+    if (hits.length >= max) {
+      if (rateBuckets.size > 5000) rateBuckets.clear();
+      res.status(429).json({ message: 'Too many requests. Please try again shortly.' });
+      return;
+    }
+    hits.push(now);
+    rateBuckets.set(key, hits);
+    next();
+  };
+}
+
+// Never let browsers or proxies cache private order/admin/auth responses.
+app.use('/api', (req, res, next) => {
+  const p = req.path;
+  if (!p.startsWith('/products')) res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
 /* Routes */
-app.post('/api/auth/signup', async (req, res) => {
+const signinLimit = rateLimit('signin', 12, 5 * 60 * 1000);
+const signupLimit = rateLimit('signup', 6, 10 * 60 * 1000);
+const orderLimit = rateLimit('order', 30, 10 * 60 * 1000);
+app.post('/api/auth/signup', signupLimit, async (req, res) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const name = clean(body['name'], 100);
@@ -576,19 +1114,16 @@ app.post('/api/auth/signup', async (req, res) => {
   } catch (e: any) { console.error(e); return res.status(500).json({ message: 'Could not create account.' }); }
 });
 
-app.post('/api/auth/signin', async (req, res) => {
+app.post('/api/auth/signin', signinLimit, async (req, res) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const email = normalizeEmail(String(body['email'] ?? ''));
     const password = String(body['password'] ?? '');
     if (!email || !password) return res.status(400).json({ message: 'Email and password are required.' });
 
-    // Owner login always works from credentials, even if the data store is
-    // unavailable (common on serverless without a writable file system).
-    // Both the configured values and the documented defaults are accepted so
-    // a misconfigured/missing env variable cannot lock you out of /admin.
-    if ((email === ADMIN_EMAIL && password === ADMIN_PASSWORD) ||
-        (email === DEFAULT_ADMIN_EMAIL && password === DEFAULT_ADMIN_PASSWORD)) {
+    // Owner login works from credentials even if the data store is unavailable,
+    // but documented defaults are disabled once a custom ADMIN_PASSWORD is set.
+    if ((email === ADMIN_EMAIL && password === ADMIN_PASSWORD) || (allowDefaultAdmin && email === DEFAULT_ADMIN_EMAIL && password === DEFAULT_ADMIN_PASSWORD)) {
       return res.json({ token: makeAdminToken(email), user: safeUser(adminSessionUser(email)) });
     }
 
@@ -607,7 +1142,7 @@ app.post('/api/auth/signin', async (req, res) => {
       const email = normalizeEmail(String(body['email'] ?? ''));
       const password = String(body['password'] ?? '');
       if ((email === ADMIN_EMAIL && password === ADMIN_PASSWORD) ||
-          (email === DEFAULT_ADMIN_EMAIL && password === DEFAULT_ADMIN_PASSWORD)) {
+          (allowDefaultAdmin && email === DEFAULT_ADMIN_EMAIL && password === DEFAULT_ADMIN_PASSWORD)) {
         return res.json({ token: makeAdminToken(email), user: safeUser(adminSessionUser(email)) });
       }
     } catch (fallbackError) { console.error(fallbackError); }
@@ -638,7 +1173,76 @@ app.get('/api/health', async (_req, res) => {
     catch (e: any) { info['neonReachable'] = false; info['neonError'] = String(e?.message || e).slice(0, 200); }
   }
   try { info['products'] = (await listProducts()).length; } catch { info['products'] = -1; }
+  info['whatsappNotifications'] = {
+    configured: !!(WHATSAPP_ACCESS_TOKEN && WHATSAPP_PHONE_NUMBER_ID),
+    from: WHATSAPP_BUSINESS_NUMBER,
+    template: !!WHATSAPP_TEMPLATE_NAME,
+  };
+  info['emailNotifications'] = {
+    configured: !!RESEND_API_KEY,
+    ownerConfigured: emailRecipients(OWNER_NOTIFY_EMAIL).length > 0,
+    from: EMAIL_FROM,
+  };
+  info['pushNotifications'] = {
+    configured: webPushConfigured,
+  };
+  info['neon'] = {
+    branch: NEON_BRANCH || null,
+    services: {
+      postgres: useNeon,
+      objectStorage: useNeonStorage,
+      functions: !!(NEON_FUNCTION_HOST_SUFFIX && process.env['NEON_BRANCH_ID']),
+      realtime: !!NEON_REALTIME_URL,
+      aiGateway: !!(NEON_AI_GATEWAY_BASE_URL && NEON_AI_GATEWAY_TOKEN),
+    },
+  };
   return res.json(info);
+});
+
+// End-to-end Neon service checks (no secrets returned).
+app.get('/api/neon/services', async (_req, res) => {
+  const checks: Record<string, unknown> = {};
+  checks['postgres'] = await (async () => {
+    if (!sql) return { ok: false, message: 'DATABASE_URL not configured for Neon.' };
+    try { await sql`select 1 as ok`; return { ok: true, message: 'select 1 ok' }; }
+    catch (e: any) { return { ok: false, message: String(e?.message || e).slice(0, 200) }; }
+  })();
+  checks['objectStorage'] = await neonStorageCheck();
+  checks['function'] = await neonFunctionCheck();
+  checks['aiGateway'] = await neonAiGatewayCheck();
+  checks['realtime'] = neonRealtimeCheck();
+  const ok = Object.values(checks).every((v: any) => v && v.ok === true);
+  return res.status(ok ? 200 : 207).json({ ok, branch: NEON_BRANCH || null, checks });
+});
+
+app.get('/api/push/public-key', (_req, res) => {
+  return res.json({ ok: true, configured: webPushConfigured, publicKey: getVapidPublicKey() });
+});
+
+app.post('/api/admin/push-subscribe', async (req, res) => {
+  try {
+    if (!await requireAdmin(req, res)) return;
+    if (!webPushConfigured) return res.status(503).json({ message: 'Push notifications are not configured.' });
+    const body = (req.body || {}) as Record<string, unknown>;
+    const sub = body['subscription'] ?? body;
+    await savePushSubscription(sub, (await getAuthUser(req))?.id || null);
+    return res.json({ ok: true });
+  } catch (e: any) {
+    console.error(e);
+    return res.status(400).json({ message: e?.message || 'Could not save push subscription.' });
+  }
+});
+
+app.post('/api/admin/push-unsubscribe', async (req, res) => {
+  try {
+    if (!await requireAdmin(req, res)) return;
+    const body = (req.body || {}) as Record<string, unknown>;
+    const sub = (body['subscription'] ?? body) as Record<string, unknown> | undefined;
+    const endpoint = clean(sub?.['endpoint'], 1000);
+    if (!endpoint) return res.status(400).json({ message: 'Invalid push subscription.' });
+    await removePushSubscription(endpoint);
+    return res.json({ ok: true });
+  } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not turn off order alerts.' }); }
 });
 
 // Serve inline data-URL images as real image responses so browsers can cache
@@ -660,7 +1264,8 @@ app.get('/api/products/:id/image', async (req, res) => {
     const value = String(product.image || '').trim();
     if (!value) return res.redirect(302, FALLBACK_IMAGE);
     if (!value.startsWith('data:image/')) {
-      return res.redirect(302, value);
+      const safeUrl = /^https:\/\/[^\s]+$/i.test(value) || (/^\/(?!\/)/.test(value) && !/[\\]/.test(value));
+      return res.redirect(302, safeUrl ? value : FALLBACK_IMAGE);
     }
     const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]*)$/.exec(value);
     if (!match) return res.redirect(302, FALLBACK_IMAGE);
@@ -709,26 +1314,49 @@ app.post('/api/products', async (req, res) => {
     const name = clean(body['name'], 120);
     const category = clean(body['category'], 60) || 'Hair';
     const price = clean(body['price'], 60);
+    const discountPrice = clean(body['discountPrice'], 60);
     // Product images are uploaded as base64 data URLs, so they need a much larger limit.
-  const image = await optimizeImageUrl(clean(body['image'], 6000000));
+    const image = await optimizeImageUrl(clean(body['image'], 6000000));
     const description = clean(body['description'], 300);
     const note = clean(body['note'], 60);
     if (!name || !price) return res.status(400).json({ message: 'Product name and price are required.' });
-    const product = await createProduct({ name, category, price, image: image || FALLBACK_IMAGE, description: description || name, note: note || 'Available', featured: true });
+    const available = body['available'] === false ? false : true;
+    const product = await createProduct({ name, category, price, discountPrice, image: image || FALLBACK_IMAGE, description: description || name, note: note || 'Available', featured: true, available });
     return res.status(201).json({ ok: true, product: publicProduct(product) });
   } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not add product.' }); }
+});
+app.patch('/api/products/:id', async (req, res) => {
+  try {
+    if (!await requireAdmin(req, res)) return;
+    const id = String(req.params['id'] || '');
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const patch: Partial<Pick<Product, 'name' | 'category' | 'price' | 'discountPrice' | 'image' | 'description' | 'note' | 'featured' | 'available'>> = {};
+    if (body['name'] !== undefined) patch.name = clean(body['name'], 120);
+    if (body['category'] !== undefined) patch.category = clean(body['category'], 60) || 'Hair';
+    if (body['price'] !== undefined) patch.price = clean(body['price'], 60);
+    if (body['discountPrice'] !== undefined) patch.discountPrice = clean(body['discountPrice'], 60);
+    if (body['description'] !== undefined) patch.description = clean(body['description'], 300);
+    if (body['note'] !== undefined) patch.note = clean(body['note'], 60);
+    if (body['featured'] !== undefined) patch.featured = body['featured'] !== false;
+    if (body['available'] !== undefined) patch.available = body['available'] !== false;
+    if (body['image'] !== undefined) patch.image = await optimizeImageUrl(clean(body['image'], 6000000));
+    if (patch.name === '' || patch.price === '') return res.status(400).json({ message: 'Product name and price are required.' });
+    const product = await updateProduct(id, patch);
+    if (!product) return res.status(404).json({ message: 'Product not found.' });
+    return res.json({ ok: true, product: publicProduct(product) });
+  } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not update product.', detail: String((e as any)?.message || e).slice(0, 180) }); }
 });
 app.delete('/api/products/:id', async (req, res) => {
   try { if (!await requireAdmin(req, res)) return; const ok = await removeProduct(String(req.params['id'] || '')); if (!ok) return res.status(404).json({ message: 'Product not found.' }); return res.json({ ok: true }); }
   catch (e) { console.error(e); return res.status(500).json({ message: 'Could not delete product.' }); }
 });
 
-app.post('/api/orders', async (req, res) => {
+app.post('/api/orders', orderLimit, async (req, res) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const authUser = await getAuthUser(req);
     const customerName = clean(body['customerName'], 100);
-    const phone = clean(body['phone'], 40);
+    const rawPhone = clean(body['phone'], 40);
     const email = clean(body['email'], 120);
     const product = clean(body['product'], 120);
     const deliveryMethod = clean(body['deliveryMethod'], 40) || 'Pickup';
@@ -738,10 +1366,17 @@ app.post('/api/orders', async (req, res) => {
     const color = clean(body['color'], 120);
     const quantityRaw = Number(body['quantity'] ?? 1);
     const quantity = Number.isFinite(quantityRaw) ? Math.min(99, Math.max(1, Math.floor(quantityRaw))) : 1;
-    if (!customerName || !phone || !product) return res.status(400).json({ message: 'Name, phone number, and product are required.' });
+    if (!customerName || !rawPhone || !email || !product) return res.status(400).json({ message: 'Name, WhatsApp number, email, and product are required.' });
+    if (!normalizePhoneDigits(rawPhone)) return res.status(400).json({ message: 'Please enter a valid WhatsApp number with country code (e.g. 0712 345 678 or +255 712 345 678).' });
+    // Always store E.164 (+255...) so WhatsApp chat links work on every device.
+    const phone = formatOrderPhone(rawPhone);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ message: 'Please enter a valid email address.' });
     if (deliveryMethod.toLowerCase() === 'delivery' && !address) return res.status(400).json({ message: 'Please provide a delivery address.' });
     const order = await createOrder({ customerName, phone, email, deliveryMethod, address, product, quantity, sizeLength, color, note, userId: authUser?.id || null });
-    return res.status(201).json({ ok: true, orderId: order.id, order });
+    const whatsappNotification = await notifyOrderOnWhatsApp(order);
+    const emailNotifications = await notifyOrderEmails(order);
+    const pushNotification = await notifyAdminNewOrderPush(order).catch((e) => { console.error('Push notify failed:', e); return { skipped: true, configured: webPushConfigured }; });
+    return res.status(201).json({ ok: true, orderId: order.id, order, whatsappNotification, emailNotifications, pushNotification });
   } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not place order.' }); }
 });
 app.get('/api/orders', async (req, res) => {
@@ -753,11 +1388,12 @@ app.patch('/api/orders/:id', async (req, res) => {
     if (!await requireAdmin(req, res)) return;
     const id = String(req.params['id'] || '');
     const status = clean((req.body as Record<string, unknown>)?.['status'], 30) as OrderStatus;
-    const allowed: OrderStatus[] = ['new', 'contacted', 'completed', 'cancelled'];
+    const allowed: OrderStatus[] = ['new', 'contacted', 'completed', 'delivered', 'cancelled'];
     if (!allowed.includes(status)) return res.status(400).json({ message: 'Invalid status.' });
     const order = await updateOrderStatus(id, status);
     if (!order) return res.status(404).json({ message: 'Order not found.' });
-    return res.json({ ok: true, order });
+    const emailNotification = await notifyOrderStatusEmail(order);
+    return res.json({ ok: true, order, emailNotification });
   } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not update order.' }); }
 });
 app.delete('/api/orders/:id', async (req, res) => {
@@ -765,7 +1401,9 @@ app.delete('/api/orders/:id', async (req, res) => {
   catch (e) { console.error(e); return res.status(500).json({ message: 'Could not delete order.' }); }
 });
 
-app.use(express.static(browserDistFolder, { maxAge: '1y', index: false, redirect: false }));
+if (browserDistFolder) {
+  app.use(express.static(browserDistFolder, { maxAge: '1y', index: false, redirect: false }));
+}
 app.use((req, res, next) => { angularApp.handle(req).then((response) => (response ? writeResponseToNodeResponse(response, res) : next())).catch(next); });
 
 async function start() {

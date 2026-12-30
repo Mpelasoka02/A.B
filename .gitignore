@@ -53,3 +53,7 @@ Thumbs.db
 .env.*.local
 
 .neon
+
+# Cloudflare
+.wrangler/
+.dev.vars

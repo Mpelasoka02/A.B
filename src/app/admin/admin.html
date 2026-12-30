@@ -1,311 +1,299 @@
 <div class="admin-page">
-  <header class="admin-header">
-    <div class="admin-header-inner">
-      <div class="admin-brand">
-        <img class="admin-brand-mark" src="/logo.jpg" alt="A.B Hair & Cosmetics logo" />
-        <span class="admin-brand-copy">
-          <span class="admin-brand-name">A.B Hair &amp; Cosmetics</span>
-          <span class="admin-brand-sub">Shop management</span>
-        </span>
-      </div>
-      <div class="admin-header-right">
-        @if (auth.isAdmin()) {
-          <span class="admin-user">{{ auth.user()?.email }}</span>
-          <button class="admin-btn admin-btn-ghost-light" type="button" (click)="logout()">Sign out</button>
-        }
-      </div>
-    </div>
-  </header>
 
-  <main class="admin-main">
-    <div class="admin-container">
-
-      @if (!auth.isAdmin()) {
-        <section class="admin-card admin-login-card">
-          <h1 class="admin-title">Admin sign in</h1>
-          <p class="admin-sub">Sign in to manage orders and your collection.</p>
-
-          <form class="admin-form" (ngSubmit)="signIn()" novalidate autocomplete="off">
-            <label class="admin-field">
-              <span class="admin-label">Email</span>
-              <input class="admin-input" type="email" name="admin_email_login" [(ngModel)]="signInForm.email" placeholder="Enter admin email" autocomplete="off" autocapitalize="none" spellcheck="false" />
-            </label>
-            <label class="admin-field">
-              <span class="admin-label">Password</span>
-              <div class="password-wrap">
-                <input class="admin-input" [type]="showPassword() ? 'text' : 'password'" name="admin_password_login" [(ngModel)]="signInForm.password" placeholder="Enter password" autocomplete="new-password" />
-                <button class="password-toggle" type="button" (click)="showPassword.set(!showPassword())" [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'" [attr.aria-pressed]="showPassword()">
-                  {{ showPassword() ? 'Hide' : 'Show' }}
-                </button>
-              </div>
-            </label>
-            @if (signInError()) { <p class="admin-error" role="alert">{{ signInError() }}</p> }
-            <button class="admin-btn admin-btn-primary" type="submit" [disabled]="signingIn()">
-              {{ signingIn() ? 'Signing in...' : 'Sign in' }}
-            </button>
-          </form>
-        </section>
-      } @else {
-
-        <div class="admin-page-head">
+  @if (!auth.isAdmin()) {
+    <main class="login-screen">
+      <section class="card login-card">
+        <div class="login-brand">
+          <img src="/logo.jpg" alt="A.B Hair &amp; Cosmetics" />
           <div>
-            <h1 class="admin-title">Shop overview</h1>
-            <p class="admin-sub">Orders and collection at a glance.</p>
-          </div>
-          <button class="admin-btn admin-btn-ghost" type="button" (click)="refresh()">Refresh</button>
-        </div>
-
-        <div class="admin-stats">
-          <div class="stat-card">
-            <span class="stat-label">New</span>
-            <span class="stat-value">{{ count('new') }}</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-label">Contacted</span>
-            <span class="stat-value">{{ count('contacted') }}</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-label">Completed</span>
-            <span class="stat-value">{{ count('completed') }}</span>
-          </div>
-          <div class="stat-card">
-            <span class="stat-label">Products</span>
-            <span class="stat-value">{{ products().length }}</span>
+            <h1 class="page-title">Admin sign in</h1>
+            <p class="page-sub">Manage orders, customers, and your collection.</p>
           </div>
         </div>
 
-        <div class="admin-tabs" role="tablist" aria-label="Dashboard sections">
-          <button type="button" class="admin-tab" [class.active]="activeTab() === 'orders'" (click)="activeTab.set('orders')" role="tab" [attr.aria-selected]="activeTab() === 'orders'">
-            Orders
-            @if (count('new') > 0) { <span class="tab-badge">{{ count('new') }}</span> }
+        <form class="login-form" (ngSubmit)="signIn()" novalidate autocomplete="off">
+          <label class="field">
+            <span class="field-label">Email</span>
+            <input class="input" type="email" name="admin_email_login" [(ngModel)]="signInForm.email" placeholder="admin@example.com" autocomplete="off" autocapitalize="none" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span class="field-label">Password</span>
+            <div class="password-wrap">
+              <input class="input" [type]="showPassword() ? 'text' : 'password'" name="admin_password_login" [(ngModel)]="signInForm.password" placeholder="Enter your password" autocomplete="current-password" />
+              <button class="password-toggle" type="button" (click)="showPassword.set(!showPassword())" [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'">
+                {{ showPassword() ? 'Hide' : 'Show' }}
+              </button>
+            </div>
+          </label>
+          @if (signInError()) { <p class="alert alert-error" role="alert">{{ signInError() }}</p> }
+          <button class="btn btn-primary btn-block" type="submit" [disabled]="signingIn()">
+            {{ signingIn() ? 'Signing in…' : 'Sign in to dashboard' }}
           </button>
-          <button type="button" class="admin-tab" [class.active]="activeTab() === 'products'" (click)="activeTab.set('products')" role="tab" [attr.aria-selected]="activeTab() === 'products'">
-            Collection
-          </button>
+        </form>
+      </section>
+    </main>
+  } @else {
+
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <img class="brand-logo" src="/logo.jpg" alt="A.B Hair &amp; Cosmetics" />
+          <div class="brand-text">
+            <span class="brand-name">A.B Hair &amp; Cosmetics</span>
+            <span class="brand-tag">Admin</span>
+          </div>
         </div>
+
+        <div class="topbar-actions">
+          @if (!alertsUnsupported()) {
+            <button class="btn btn-subtle btn-xs alerts-toggle" [class.alerts-toggle-on]="alertsEnabled()"
+              type="button" (click)="toggleNotifications()" [disabled]="alertsBusy()"
+              [attr.aria-pressed]="alertsEnabled()"
+              title="Turn order alerts on or off for this device">
+              <span class="alerts-dot"></span>{{ alertsBusy() ? 'Updating alerts…' : (alertsEnabled() ? 'Order alerts: On' : 'Order alerts: Off') }}
+            </button>
+          }
+          <span class="topbar-user">{{ auth.user()?.email }}</span>
+          <button class="btn btn-subtle btn-xs" type="button" (click)="logout()">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <div class="container">
+        <nav class="tabs" role="tablist" aria-label="Dashboard sections">
+          <button type="button" class="tab" [class.active]="activeTab() === 'orders'" (click)="activeTab.set('orders')" role="tab" [attr.aria-selected]="activeTab() === 'orders'">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 4h14v16H5z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.5 9h7M8.5 13h7M8.5 17h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <span>Orders</span>
+            @if (orders().length > 0) { <span class="tab-badge">{{ orders().length }}</span> }
+          </button>
+          <button type="button" class="tab" [class.active]="activeTab() === 'products'" (click)="activeTab.set('products')" role="tab" [attr.aria-selected]="activeTab() === 'products'">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M4 7.5 12 12l8-4.5M12 12v9" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+            <span>Collection</span>
+            @if (products().length > 0) { <span class="tab-badge">{{ products().length }}</span> }
+          </button>
+        </nav>
+
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">Dashboard</p>
+            <h1 class="page-heading">{{ activeTab() === 'orders' ? 'Orders' : 'Collection' }}</h1>
+            <p class="page-lead">{{ activeTab() === 'orders' ? 'Track customer orders, update status, and contact customers quickly.' : 'Manage products, prices, discounts, and availability.' }}</p>
+          </div>
+          <div class="action-buttons">
+            <button class="btn btn-secondary" type="button" (click)="refresh()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 12a8 8 0 1 1-2.34-5.66L20 9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Refresh</span>
+            </button>
+            @if (activeTab() === 'orders') {
+              <button class="btn btn-primary" type="button" (click)="toggleOrderForm()">
+                {{ showOrderForm() ? 'Close form' : '+ New order' }}
+              </button>
+            } @else {
+              <button class="btn btn-primary" type="button" (click)="toggleProductForm()">
+                {{ showProductForm() ? 'Close form' : '+ Add product' }}
+              </button>
+            }
+          </div>
+        </div>
+
+        @if (newOrderNotice()) {
+          <div class="alert alert-success notice" role="status">{{ newOrderNotice() }}</div>
+        }
 
         @if (activeTab() === 'orders') {
-          <section class="admin-card">
-            <div class="admin-card-head">
-              <div>
-                <h2 class="admin-card-title">Customer orders</h2>
-                <p class="admin-card-sub">Customer orders and manual entries.</p>
-              </div>
-              <div class="admin-head-actions">
-                <div class="admin-filters">
-                  <button type="button" class="filter-chip" [class.active]="orderFilter() === 'all'" (click)="orderFilter.set('all')">All</button>
-                  <button type="button" class="filter-chip" [class.active]="orderFilter() === 'new'" (click)="orderFilter.set('new')">New</button>
-                  <button type="button" class="filter-chip" [class.active]="orderFilter() === 'contacted'" (click)="orderFilter.set('contacted')">Contacted</button>
-                  <button type="button" class="filter-chip" [class.active]="orderFilter() === 'completed'" (click)="orderFilter.set('completed')">Completed</button>
-                  <button type="button" class="filter-chip" [class.active]="orderFilter() === 'cancelled'" (click)="orderFilter.set('cancelled')">Cancelled</button>
-                </div>
-                <div class="admin-head-actions-right">
-                  <button type="button" class="admin-btn admin-btn-primary admin-btn-sm" (click)="toggleOrderForm()">
-                    {{ showOrderForm() ? 'Close' : 'Add order' }}
-                  </button>
-                </div>
-              </div>
+          <div class="views" role="group" aria-label="Filter orders by status">
+            <button type="button" class="view-chip" [class.active]="orderFilter() === 'all'" (click)="orderFilter.set('all')">All <span class="chip-count">{{ orders().length }}</span></button>
+            <button type="button" class="view-chip" [class.active]="orderFilter() === 'new'" (click)="orderFilter.set('new')">New <span class="chip-count">{{ count('new') }}</span></button>
+            <button type="button" class="view-chip" [class.active]="orderFilter() === 'contacted'" (click)="orderFilter.set('contacted')">Contacted <span class="chip-count">{{ count('contacted') }}</span></button>
+            <button type="button" class="view-chip" [class.active]="orderFilter() === 'completed'" (click)="orderFilter.set('completed')">Completed <span class="chip-count">{{ count('completed') }}</span></button>
+            <button type="button" class="view-chip" [class.active]="orderFilter() === 'delivered'" (click)="orderFilter.set('delivered')">Delivered <span class="chip-count">{{ count('delivered') }}</span></button>
+            <button type="button" class="view-chip" [class.active]="orderFilter() === 'cancelled'" (click)="orderFilter.set('cancelled')">Cancelled <span class="chip-count">{{ count('cancelled') }}</span></button>
+          </div>
+
+          <section class="card">
+            <div class="card-head">
+              <span class="sales-summary"><span class="sales-label">Total sales</span><strong>{{ formatMoney(totalSales()) }}</strong></span>
+              <label class="search-wrap">
+                <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <input class="input search-input" type="search" [(ngModel)]="searchQuery" name="orderSearch" placeholder="Search name, phone, product or #ref" />
+              </label>
             </div>
 
-            <div class="selection-bar">
-              <label class="select-all">
-                <input type="checkbox" [checked]="allVisibleSelected()" (change)="toggleSelectAllVisible($any($event.target).checked)" aria-label="Select all shown orders" />
-                <span>Select all</span>
-              </label>
-              <span class="selected-count muted-count">{{ filteredOrders().length }} order(s)</span>
-              @if (selectedCount() > 0) {
-                <span class="selected-count">{{ selectedCount() }} selected</span>
-                <button type="button" class="admin-btn admin-btn-sm admin-btn-danger" (click)="deleteSelectedOrders()">Delete selected</button>
-                <button type="button" class="admin-btn admin-btn-sm admin-btn-ghost" (click)="clearSelection()">Clear</button>
-              }
-            </div>
+            @if (selectedCount() > 0) {
+              <div class="bulk-bar">
+                <span class="bulk-count">{{ selectedCount() }} selected</span>
+                <label class="bulk-field">
+                  <span>Mark as</span>
+                  <select class="input input-sm" (change)="bulkSetStatus($any($event.target).value)">
+                    <option value="">Choose status…</option>
+                    <option value="new">New</option>
+                    <option value="contacted">Contacted</option>
+                    <option value="completed">Completed</option>
+                    <option value="delivered">Delivered (Mzigo umefika)</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </label>
+                <button type="button" class="btn btn-danger btn-xs" (click)="deleteSelectedOrders()">Delete selected</button>
+                <button type="button" class="btn btn-subtle btn-xs" (click)="clearSelection()">Clear</button>
+              </div>
+            }
 
             @if (showOrderForm()) {
-              <form class="manual-order-form" (ngSubmit)="createOrder()" novalidate>
+              <form class="panel" (ngSubmit)="createOrder()" novalidate>
+                <div class="panel-head">
+                  <h2 class="panel-title">Add manual order</h2>
+                  <span class="panel-sub">The customer receives an email receipt automatically.</span>
+                </div>
                 <div class="form-grid">
-                  <label class="admin-field">
-                    <span class="admin-label">Customer name <span class="req">*</span></span>
-                    <input class="admin-input" type="text" name="ocustomerName" [(ngModel)]="orderForm.customerName" placeholder="Customer name" />
+                  <label class="field">
+                    <span class="field-label">Customer name <span class="req">*</span></span>
+                    <input class="input" type="text" name="ocustomerName" [(ngModel)]="orderForm.customerName" placeholder="Full name" />
                   </label>
-                  <label class="admin-field">
-                    <span class="admin-label">Phone number <span class="req">*</span></span>
-                    <input class="admin-input" type="tel" name="ophone" [(ngModel)]="orderForm.phone" placeholder="07XX XXX XXX" />
+                  <label class="field">
+                    <span class="field-label">WhatsApp number <span class="req">*</span></span>
+                    <input class="input" type="tel" name="ophone" [(ngModel)]="orderForm.phone" placeholder="07XX XXX XXX or +255 7XX XXX XXX" />
                   </label>
-                  <label class="admin-field">
-                    <span class="admin-label">Delivery method</span>
-                    <select class="admin-input admin-select" name="odelivery" [(ngModel)]="orderForm.deliveryMethod">
+                  <label class="field">
+                    <span class="field-label">Email <span class="req">*</span></span>
+                    <input class="input" type="email" name="oemail" [(ngModel)]="orderForm.email" placeholder="customer@example.com" autocomplete="email" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Delivery method</span>
+                    <select class="input" name="odelivery" [(ngModel)]="orderForm.deliveryMethod">
                       <option value="Pickup">Pickup</option>
                       <option value="Delivery">Delivery</option>
                     </select>
                   </label>
-                  <label class="admin-field admin-field-full">
-                    <span class="admin-label">Address / location</span>
-                    <input class="admin-input" type="text" name="oaddress" [(ngModel)]="orderForm.address" placeholder="Required for delivery" />
+                  <label class="field field-full">
+                    <span class="field-label">Address / location</span>
+                    <input class="input" type="text" name="oaddress" [(ngModel)]="orderForm.address" placeholder="Required for delivery orders" />
                   </label>
-                  <label class="admin-field">
-                    <span class="admin-label">Select product (optional)</span>
-                    <select class="admin-input admin-select" name="oproductSelect" [ngModel]="orderForm.selectedProductId" (ngModelChange)="onOrderProductSelect($event)">
-                      <option value="">Manual product name</option>
+                  <label class="field">
+                    <span class="field-label">Select product (optional)</span>
+                    <select class="input" name="oproductSelect" [ngModel]="orderForm.selectedProductId" (ngModelChange)="onOrderProductSelect($event)">
+                      <option value="">Enter product manually</option>
                       @for (p of products(); track p.id) {
                         <option [value]="p.id">{{ p.name }} — {{ p.price }}</option>
                       }
                     </select>
                   </label>
-                  <label class="admin-field">
-                    <span class="admin-label">Product / order <span class="req">*</span></span>
-                    <input class="admin-input" type="text" name="oproduct" [(ngModel)]="orderForm.product" placeholder="Product name" />
+                  <label class="field">
+                    <span class="field-label">Product / order <span class="req">*</span></span>
+                    <input class="input" type="text" name="oproduct" [(ngModel)]="orderForm.product" placeholder="Product name" />
                   </label>
-                  <label class="admin-field">
-                    <span class="admin-label">Quantity</span>
-                    <input class="admin-input" type="number" min="1" name="oqty" [(ngModel)]="orderForm.quantity" />
+                  <label class="field">
+                    <span class="field-label">Quantity</span>
+                    <input class="input" type="number" min="1" max="99" name="oqty" [(ngModel)]="orderForm.quantity" />
                   </label>
                 </div>
-                @if (orderSaveError()) { <p class="admin-error" role="alert">{{ orderSaveError() }}</p> }
-                @if (orderSaveSuccess()) { <p class="admin-success" role="status">{{ orderSaveSuccess() }}</p> }
-                <div class="form-actions">
-                  <button class="admin-btn admin-btn-primary" type="submit" [disabled]="orderSaving()">{{ orderSaving() ? 'Saving...' : 'Save order' }}</button>
+                @if (orderSaveError()) { <p class="alert alert-error" role="alert">{{ orderSaveError() }}</p> }
+                @if (orderSaveSuccess()) { <p class="alert alert-success" role="status">{{ orderSaveSuccess() }}</p> }
+                <div class="panel-actions">
+                  <button class="btn btn-primary" type="submit" [disabled]="orderSaving()">{{ orderSaving() ? 'Saving…' : 'Save order' }}</button>
                 </div>
               </form>
             }
 
-            @if (error()) { <p class="admin-error" role="alert">{{ error() }}</p> }
+            @if (error()) { <p class="alert alert-error table-alert" role="alert">{{ error() }}</p> }
+
             @if (loading()) {
-              <p class="admin-muted">Loading orders...</p>
-            } @else if (groupedOrders().length === 0) {
-              <div class="admin-empty">
-                <p class="admin-empty-title">No orders yet</p>
-                <p class="admin-empty-text">When customers place an order from the shop, it will appear here.</p>
+              <p class="empty-hint">Loading orders…</p>
+            } @else if (filteredOrders().length === 0) {
+              <div class="empty-state">
+                <p class="empty-title">No orders to show</p>
+                <p class="empty-text">@if (searchQuery() || orderFilter() !== 'all') { Try another search or status filter. } @else { Orders placed in the shop will appear here automatically. }</p>
               </div>
             } @else {
-              <div class="orders-list">
-                @for (group of groupedOrders(); track group.key) {
-                  <article class="order-group">
-                    <div class="order-group-head">
-                      <div class="order-group-main">
-                        <div class="order-avatar" aria-hidden="true">{{ group.customerName.slice(0,1) || 'C' }}</div>
-                        <div>
-                          <div class="order-name-row">
-                            <h3 class="order-name">{{ group.customerName }}</h3>
-                            <span class="status-badge status-{{groupStatus(group)}}">{{ statusLabel(groupStatus(group)) }}</span>
+              <div class="order-list">
+                @for (order of filteredOrders(); track order.id) {
+                  <article class="order-list-item" [class.expanded]="isExpanded(order.id)">
+                    <div class="order-row-main" role="button" tabindex="0" (click)="toggleOrderDetails(order.id)" (keydown.enter)="toggleOrderDetails(order.id)" (keydown.space)="toggleOrderDetails(order.id); $event.preventDefault()" [attr.aria-expanded]="isExpanded(order.id)">
+                      <label class="check order-row-check" (click)="$event.stopPropagation()">
+                        <input type="checkbox" [checked]="isSelected(order.id)" (change)="toggleSelected(order.id, $any($event.target).checked)" [attr.aria-label]="'Select order ' + order.id.slice(0,8)" />
+                      </label>
+
+                      <div class="order-row-toggle">
+                        <div class="order-row-primary">
+                          <div class="order-row-customer">
+                            <span class="order-ref">#{{ order.id.slice(0,8).toUpperCase() }}</span>
+                            <span class="customer-name">{{ order.customerName }}</span>
+                            <span class="customer-contact">{{ order.phone }}</span>
                           </div>
-                          <p class="order-meta order-contact-line">{{ group.phone }}@if (group.email) { <span> · {{ group.email }}</span> }</p>
-                          <p class="order-meta">{{ group.orders.length }} order(s) · {{ group.itemCount }} item(s) · Latest {{ group.latestAt | date:'mediumDate' }}</p>
+                          <div class="order-row-summary">
+                            <span class="order-summary-text">@for (item of order.items.slice(0, 2); track item.name + $index; let last = $last) { {{ item.qty }}× {{ item.name }}@if (!last && order.items.length <= 2) {, } }@if (order.items.length > 2) { +{{ order.items.length - 2 }} more }</span>
+                            <span class="order-row-meta">{{ order.createdAt | date:'dd MMM, HH:mm' }} · {{ order.deliveryMethod }}</span>
+                          </div>
+                        </div>
+
+                        <div class="order-row-secondary">
+                          <span class="order-row-total">{{ order.total ? formatMoney(order.total) : '-' }}</span>
+                          <span class="pill pill-{{order.status}}">{{ statusLabel(order.status) }}</span>
+                          <span class="order-expand-indicator" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                          </span>
                         </div>
                       </div>
-                      <div class="order-group-total">
-                        <span class="order-label">Customer total</span>
-                        <span class="group-total">{{ formatMoney(group.total) }}</span>
+
+                      <div class="order-row-quick" (click)="$event.stopPropagation()">
+                        <a class="icon-btn icon-whatsapp" [href]="waLink(order)" target="_blank" rel="noopener noreferrer" title="WhatsApp" aria-label="Chat on WhatsApp">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.5 11.6a8.5 8.5 0 0 1-12.4 7.5L3.5 20.5l1.5-4.4A8.5 8.5 0 1 1 20.5 11.6Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 9.2c.2 2.3 2 4.1 4.3 4.3l1.1-1.2 1.6.8c-.3 1.1-1.3 1.8-2.6 1.7-3.3-.2-5.8-2.7-6-6 0-1.3.6-2.3 1.7-2.6l.8 1.6-1.2 1.1Z" fill="currentColor"/></svg>
+                        </a>
+                        <a class="icon-btn" [href]="callLink(order)" title="Call" aria-label="Call customer">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.6 3.5h3l1.4 3.6-2 1.4a12 12 0 0 0 6.5 6.5l1.4-2 3.6 1.4v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+                        </a>
                       </div>
                     </div>
 
-                    <div class="group-orders">
-                      @for (order of group.orders; track order.id) {
-                        <div class="order-card order-card-inner" [class.is-expanded]="isExpanded(order.id)">
-                          <div class="order-row-top">
-                            <label class="order-select">
-                              <input type="checkbox" [checked]="isSelected(order.id)" (change)="toggleSelected(order.id, $any($event.target).checked)" [attr.aria-label]="'Select order ' + order.id.slice(0,8)" />
-                            </label>
-
-                            <div class="order-row-main">
-                              <div class="order-row-meta">
-                                <div class="order-name-row">
-                                  <span class="order-ref">#{{ order.id.slice(0,8).toUpperCase() }}</span>
-                                  <span class="status-badge status-{{order.status}}">{{ statusLabel(order.status) }}</span>
-                                  <span class="order-chip">{{ order.deliveryMethod }}</span>
+                    @if (isExpanded(order.id)) {
+                      <div class="order-expand-panel">
+                        <div class="detail-main">
+                          <h2 class="detail-title">Order details</h2>
+                          <div class="detail-items">
+                            @for (item of order.items; track item.name + $index) {
+                              <div class="detail-item">
+                                <div class="detail-thumb">
+                                  @if (item.image) { <img [src]="item.image" [alt]="item.name" loading="lazy" /> }
+                                  @else { <span>{{ item.qty }}×</span> }
                                 </div>
-                                <p class="order-meta">{{ order.createdAt | date:'medium' }}</p>
-                                <p class="order-product-summary">
-                                  @for (item of order.items; track item.name + $index; let last = $last) {
-                                    <span>{{ item.qty }}x {{ item.name }}@if (!last) {, }</span>
-                                  }
-                                </p>
-                                @if (order.address) { <p class="order-meta order-address">{{ order.address }}</p> }
-                              </div>
-
-                              <div class="order-row-side">
-                                <div class="order-total order-total-compact">
-                                  <span class="order-label">Total</span>
-                                  <span class="order-total-value">{{ order.total ? formatMoney(order.total) : '-' }}</span>
+                                <div class="detail-item-info">
+                                  <span class="detail-item-name">{{ item.name }}</span>
+                                  <span class="detail-item-meta">Qty {{ item.qty }}@if (item.price) { · {{ item.price }} }</span>
                                 </div>
-                                <div class="order-actions order-actions-compact">
-                                  <a class="admin-btn admin-btn-sm admin-btn-whatsapp" [href]="waLink(order)" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-                                  <a class="admin-btn admin-btn-sm admin-btn-ghost" [href]="'tel:' + order.phone">Call</a>
-                                  <button type="button" class="admin-btn admin-btn-sm admin-btn-ghost" (click)="toggleOrderDetails(order.id)">
-                                    {{ isExpanded(order.id) ? 'Hide details' : 'View details' }}
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div class="order-thumb-row" aria-label="Order items preview">
-                            @for (item of order.items.slice(0, 4); track item.name + $index) {
-                              <div class="order-thumb">
-                                @if (item.image) {
-                                  <img [src]="item.image" [alt]="item.name" loading="lazy" />
-                                } @else {
-                                  <span class="order-thumb-fallback">{{ item.qty }}x</span>
-                                }
+                                <span class="detail-item-total">@if (item.lineTotal) { {{ formatMoney(item.lineTotal) }} }</span>
                               </div>
                             }
-                            @if (order.items.length > 4) {
-                              <div class="order-thumb order-thumb-more">+{{ order.items.length - 4 }}</div>
-                            }
                           </div>
-
-                          @if (isExpanded(order.id)) {
-                            <div class="order-details">
-                              <div class="order-items">
-                                @for (item of order.items; track item.name + $index) {
-                                  <div class="order-item">
-                                    <div class="order-item-media">
-                                      @if (item.image) {
-                                        <img [src]="item.image" [alt]="item.name" loading="lazy" />
-                                      } @else {
-                                        <div class="order-item-placeholder">No image</div>
-                                      }
-                                    </div>
-                                    <div class="order-item-body">
-                                      <div class="order-item-name">{{ item.name }}</div>
-                                      <div class="order-item-meta">Qty: {{ item.qty }}@if (item.price) { <span> · {{ item.price }}</span> }</div>
-                                    </div>
-                                    <div class="order-item-total">
-                                      @if (item.lineTotal) { {{ formatMoney(item.lineTotal) }} }
-                                    </div>
-                                  </div>
-                                }
-                              </div>
-
-                              <div class="order-summary-row">
-                                <div class="order-summary-meta">
-                                  @if (order.payment) { <span><strong>Payment:</strong> {{ order.payment }}</span> }
-                                  @if (order.customerNote) { <span><strong>Note:</strong> {{ order.customerNote }}</span> }
-                                  @if (!order.payment && !order.customerNote && order.note && order.items.length === 1 && !order.items[0].image) { <span><strong>Note:</strong> {{ order.note }}</span> }
-                                  @if (order.address) { <span><strong>Address:</strong> {{ order.address }}</span> }
-                                </div>
-                                <div class="order-total">
-                                  <span class="order-label">Order total</span>
-                                  <span class="order-total-value">{{ order.total ? formatMoney(order.total) : '-' }}</span>
-                                </div>
-                              </div>
-
-                              <div class="order-footer">
-                                <label class="status-select-wrap">
-                                  <span class="order-label">Update status</span>
-                                  <select class="admin-input admin-select" [value]="order.status" (change)="setStatus(order, $any($event.target).value)">
-                                    <option value="new">New</option>
-                                    <option value="contacted">Contacted</option>
-                                    <option value="completed">Completed</option>
-                                    <option value="cancelled">Cancelled</option>
-                                  </select>
-                                </label>
-                                <button type="button" class="admin-btn admin-btn-sm admin-btn-danger" (click)="deleteOrder(order)">Delete</button>
-                              </div>
-                            </div>
-                          }
+                          <div class="detail-meta">
+                            <span><strong>Phone:</strong> <a [href]="callLink(order)">{{ order.phone }}</a></span>
+                            @if (order.email) { <span><strong>Email:</strong> {{ order.email }}</span> }
+                            <span><strong>Delivery:</strong> {{ order.deliveryMethod }}</span>
+                            @if (order.address) { <span><strong>Address:</strong> {{ order.address }}</span> }
+                            @if (order.payment) { <span><strong>Payment:</strong> {{ order.payment }}</span> }
+                            <span><strong>Date:</strong> {{ order.createdAt | date:'medium' }}</span>
+                            <span><strong>Ref:</strong> #{{ order.id.slice(0,8).toUpperCase() }}</span>
+                          </div>
                         </div>
-                      }
-                    </div>
+
+                        <div class="detail-side">
+                          <label class="field">
+                            <span class="field-label">Update status</span>
+                            <select class="input input-sm" [value]="order.status" (change)="setStatus(order, $any($event.target).value)">
+                              <option value="new">New</option>
+                              <option value="contacted">Contacted</option>
+                              <option value="completed">Completed</option>
+                              <option value="delivered">Delivered (Mzigo umefika)</option>
+                              <option value="cancelled">Cancelled</option>
+                            </select>
+                          </label>
+                          <div class="detail-actions">
+                            <a class="btn btn-whatsapp btn-xs" [href]="waLink(order)" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                            <a class="btn btn-secondary btn-xs" [href]="callLink(order)">Call</a>
+                            <button type="button" class="btn btn-danger btn-xs" (click)="deleteOrder(order)">Delete</button>
+                          </div>
+                        </div>
+                      </div>
+                    }
                   </article>
                 }
               </div>
@@ -314,97 +302,79 @@
         }
 
         @if (activeTab() === 'products') {
-          <div class="products-layout">
-            <section class="admin-card">
-              <div class="admin-card-head">
-                <div>
-                  <h2 class="admin-card-title">Add product</h2>
-                  <p class="admin-card-sub">Add a new item to the shop collection.</p>
+          <section class="card">
+            @if (productSuccess()) { <p class="alert alert-success" role="status">{{ productSuccess() }}</p> }
+
+            @if (showProductForm()) {
+              <form class="panel panel-flush" (ngSubmit)="saveProduct()" novalidate>
+                <div class="panel-head">
+                  <h2 class="panel-title">Add product</h2>
                 </div>
-                <button class="admin-btn admin-btn-primary admin-btn-sm" type="button" (click)="toggleProductForm()">
-                  {{ showProductForm() ? 'Close' : 'Add collection' }}
-                </button>
-              </div>
-
-              @if (productSuccess()) { <p class="admin-success" role="status">{{ productSuccess() }}</p> }
-
-              @if (showProductForm()) {
-                <form class="product-form" (ngSubmit)="saveProduct()" novalidate>
-                  <div class="form-grid">
-                    <label class="admin-field">
-                      <span class="admin-label">Product name <span class="req">*</span></span>
-                      <input class="admin-input" type="text" name="name" [(ngModel)]="productForm.name" placeholder="e.g. Body Wave Wig" />
-                    </label>
-                    <label class="admin-field">
-                      <span class="admin-label">Category <span class="req">*</span></span>
-                      <select class="admin-input admin-select" name="category" [(ngModel)]="productForm.category">
-                        <option value="Hair">Hair</option>
-                        <option value="Wigs">Wigs</option>
-                        <option value="Cosmetics">Cosmetics</option>
-                        <option value="Perfume">Perfume</option>
-                      </select>
-                    </label>
-                    <label class="admin-field">
-                      <span class="admin-label">Price (TSh) <span class="req">*</span></span>
-                      <input class="admin-input" type="text" name="price" [(ngModel)]="productForm.price" placeholder="e.g. 45000" />
-                    </label>
-                    <label class="admin-field">
-                      <span class="admin-label">Badge / note</span>
-                      <input class="admin-input" type="text" name="note" [(ngModel)]="productForm.note" placeholder="e.g. Available, New, Best seller" />
-                    </label>
-                    <label class="admin-field admin-field-full">
-                      <span class="admin-label">Product image <span class="req">*</span></span>
-                      <input class="admin-input admin-file" type="file" accept="image/*" (change)="onProductImageSelected($event)" />
-                      <span class="admin-help">Upload a JPG or PNG image (max 8MB, auto-compressed for faster loading).</span>
-                    </label>
-                  </div>
-
-                  @if (productError()) { <p class="admin-error" role="alert">{{ productError() }}</p> }
-
-                  <div class="form-actions">
-                    <button class="admin-btn admin-btn-primary" type="submit" [disabled]="productSaving()">
-                      {{ productSaving() ? 'Adding product...' : 'Add to collection' }}
-                    </button>
-                  </div>
-                </form>
-              } @else {
-                <div class="upload-collapsed">
-                  <p class="admin-muted">Form hidden. Use the “Add collection” button above when you want to add another product.</p>
+                <div class="form-grid">
+                  <label class="field">
+                    <span class="field-label">Product name <span class="req">*</span></span>
+                    <input class="input" type="text" name="name" [(ngModel)]="productForm.name" placeholder="e.g. Body Wave Wig" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Category <span class="req">*</span></span>
+                    <select class="input" name="category" [(ngModel)]="productForm.category">
+                      <option value="Hair">Hair</option>
+                      <option value="Wigs">Wigs</option>
+                      <option value="Cosmetics">Cosmetics</option>
+                      <option value="Perfume">Perfume</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Price (TSh) <span class="req">*</span></span>
+                    <input class="input" type="text" name="price" [(ngModel)]="productForm.price" placeholder="e.g. 45000" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Discount price (optional)</span>
+                    <input class="input" type="text" name="discountPrice" [(ngModel)]="productForm.discountPrice" placeholder="e.g. 38000" />
+                  </label>
+                  <label class="field field-full">
+                    <span class="field-label">Product image <span class="req">*</span></span>
+                    <input class="input" type="file" accept="image/*" (change)="onProductImageSelected($event)" />
+                    <span class="field-help">JPG or PNG, up to 8MB (automatically compressed).</span>
+                  </label>
                 </div>
-              }
-            </section>
-          </div>
+                @if (productError()) { <p class="alert alert-error" role="alert">{{ productError() }}</p> }
+                <div class="panel-actions">
+                  <button class="btn btn-primary" type="submit" [disabled]="productSaving()">
+                    {{ productSaving() ? 'Adding…' : 'Add to collection' }}
+                  </button>
+                </div>
+              </form>
+            } @else {
+              <p class="empty-hint">Use “+ Add product” in the bar above when you want to add another item.</p>
+            }
+          </section>
 
-          <section class="admin-card" style="margin-top:20px;">
-            <div class="admin-card-head">
-              <div>
-                <h2 class="admin-card-title">Current collection</h2>
-                <p class="admin-card-sub">{{ products().length }} product(s) in the shop.</p>
-              </div>
-            </div>
-
+          <section class="card section-gap">
             @if (products().length === 0) {
-              <div class="admin-empty">
-                <p class="admin-empty-title">No products yet</p>
-                <p class="admin-empty-text">Products you add will appear on the shop page.</p>
+              <div class="empty-state">
+                <p class="empty-title">No products yet</p>
+                <p class="empty-text">Products you add will appear on the shop page.</p>
               </div>
             } @else {
               <div class="collection-grid">
                 @for (product of products(); track product.id) {
-                  <article class="collection-item">
-                    <div class="collection-media">
-                      @if (product.image) {
-                        <img [src]="product.image" [alt]="product.name" loading="lazy" />
-                      } @else {
-                        <div class="collection-placeholder"><span>No image</span></div>
-                      }
-                    </div>
-                    <div class="collection-body">
-                      <div class="collection-cat">{{ product.category }}</div>
-                      <div class="collection-name">{{ product.name }}</div>
-                      <div class="collection-price">{{ product.price }}</div>
-                      <div class="collection-actions">
-                        <button type="button" class="admin-btn admin-btn-sm admin-btn-danger" (click)="deleteProduct(product)">Delete</button>
+                  <article class="product-card" [class.product-unavailable]="product.available === false" [class.editing]="isEditing(product.id)">
+                    <div class="product-hit" role="button" tabindex="0" (click)="toggleEditProduct(product)" (keydown.enter)="toggleEditProduct(product)" (keydown.space)="toggleEditProduct(product); $event.preventDefault()" [attr.aria-expanded]="isEditing(product.id)" [attr.aria-label]="'Edit ' + product.name">
+                      <div class="product-media">
+                        @if (product.image) { <img [src]="product.image" [alt]="product.name" loading="lazy" /> }
+                        @else { <span>No image</span> }
+                        @if (product.available === false) { <span class="product-badge-out">Out of stock</span> }
+                        <span class="product-edit-hint">Edit</span>
+                      </div>
+                      <div class="product-body">
+                        <span class="product-cat">{{ product.category }}</span>
+                        <h2 class="product-name">{{ product.name }}</h2>
+                        <div class="product-prices">
+                          <span class="product-price" [class.price-old]="product.discountPrice">{{ product.price }}</span>
+                          @if (product.discountPrice) { <span class="product-discount">{{ product.discountPrice }}</span> }
+                        </div>
+                        <span class="product-click-note">{{ isEditing(product.id) ? 'Click again to close' : 'Click to edit' }}</span>
                       </div>
                     </div>
                   </article>
@@ -413,7 +383,59 @@
             }
           </section>
         }
-      }
-    </div>
-  </main>
+
+        @if (editingProduct(); as editTarget) {
+          <div class="modal-backdrop" (click)="closeEditProduct()">
+            <section class="card product-modal" role="dialog" aria-modal="true" aria-label="Edit product" (click)="$event.stopPropagation()">
+              <div class="modal-head">
+                <div class="modal-head-info">
+                  <p class="eyebrow">Edit product</p>
+                  <h2 class="modal-title">{{ editTarget.name }}</h2>
+                </div>
+                <button type="button" class="icon-btn modal-close" (click)="closeEditProduct()" aria-label="Close">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+              <form class="product-edit-form" (ngSubmit)="saveEditedProduct(editTarget)" novalidate>
+                <label class="field">
+                  <span class="field-label">Product name</span>
+                  <input class="input input-sm" type="text" name="edit_name" [(ngModel)]="editForm.name" />
+                </label>
+                <label class="field">
+                  <span class="field-label">Category</span>
+                  <select class="input input-sm" name="edit_category" [(ngModel)]="editForm.category">
+                    <option value="Hair">Hair</option>
+                    <option value="Wigs">Wigs</option>
+                    <option value="Cosmetics">Cosmetics</option>
+                    <option value="Perfume">Perfume</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">Price (TSh)</span>
+                  <input class="input input-sm" type="text" name="edit_price" [(ngModel)]="editForm.price" placeholder="45000" />
+                </label>
+                <label class="field">
+                  <span class="field-label">Discount (optional)</span>
+                  <input class="input input-sm" type="text" name="edit_discount" [(ngModel)]="editForm.discountPrice" placeholder="38000" />
+                </label>
+                <label class="field field-full">
+                  <span class="field-label">Change image (optional)</span>
+                  <input class="input input-sm" type="file" accept="image/*" (change)="onEditImageSelected($event)" />
+                </label>
+                <label class="check-line field-full">
+                  <input type="checkbox" name="edit_available" [(ngModel)]="editForm.available" />
+                  <span>Available (uncheck for out of stock)</span>
+                </label>
+                <div class="modal-actions">
+                  <button type="submit" class="btn btn-primary btn-xs" [disabled]="editSaving()">{{ editSaving() ? 'Saving…' : 'Save changes' }}</button>
+                  <button type="button" class="btn btn-subtle btn-xs" (click)="closeEditProduct()">Cancel</button>
+                  <button type="button" class="btn btn-danger btn-xs" (click)="deleteProduct(editTarget)">Delete</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        }
+      </div>
+    </main>
+  }
 </div>

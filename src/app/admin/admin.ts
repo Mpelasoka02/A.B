@@ -1,10 +1,11 @@
-import { Component, OnInit, effect, signal } from '@angular/core';
+import { Component, OnInit, OnDestroy, effect, signal, inject, PLATFORM_ID } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
-import { DatePipe } from '@angular/common';
+import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { AuthService } from '../auth.service';
+import { formatPhone, normalizePhoneDigits, telUrl, whatsAppChatUrl } from '../phone.util';
 
-type OrderStatus = 'new' | 'contacted' | 'completed' | 'cancelled';
+type OrderStatus = 'new' | 'contacted' | 'completed' | 'delivered' | 'cancelled';
 
 interface OrderItem {
   name: string;
@@ -28,13 +29,11 @@ interface Order {
   quantity: number;
   sizeLength?: string;
   color?: string;
-  note: string;
 }
 
 interface OrderView extends Order {
   items: OrderItem[];
   payment: string;
-  customerNote: string;
   total: number;
 }
 
@@ -55,9 +54,10 @@ interface Product {
   name: string;
   category: string;
   price: string;
+  discountPrice?: string;
   image: string;
   description?: string;
-  note?: string;
+  available?: boolean;
 }
 
 @Component({
@@ -66,13 +66,19 @@ interface Product {
   templateUrl: './admin.html',
   styleUrl: './admin.css',
 })
-export class Admin implements OnInit {
+export class Admin implements OnInit, OnDestroy {
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   protected readonly loading = signal(false);
   protected readonly error = signal('');
   protected readonly orders = signal<Order[]>([]);
   protected readonly products = signal<Product[]>([]);
   protected readonly orderFilter = signal<'all' | OrderStatus>('all');
+  protected readonly searchQuery = signal('');
   protected readonly activeTab = signal<'orders' | 'products'>('orders');
+  protected readonly newOrderNotice = signal('');
+  protected readonly alertsEnabled = signal(false);
+  protected readonly alertsUnsupported = signal(false);
+  protected readonly alertsBusy = signal(false);
 
   protected readonly signingIn = signal(false);
   protected readonly signInError = signal('');
@@ -87,8 +93,19 @@ export class Admin implements OnInit {
     name: '',
     category: 'Hair',
     price: '',
+    discountPrice: '',
     image: '',
-    note: 'Available',
+  };
+
+  protected readonly editingProductId = signal<string | null>(null);
+  protected readonly editSaving = signal(false);
+  protected editForm = {
+    name: '',
+    category: 'Hair',
+    price: '',
+    discountPrice: '',
+    image: '',
+    available: true,
   };
 
   protected readonly showOrderForm = signal(false);
@@ -104,13 +121,15 @@ export class Admin implements OnInit {
     address: '',
     product: '',
     quantity: 1,
-    note: '',
     selectedProductId: '',
   };
 
   protected readonly selectedOrderIds = signal<Set<string>>(new Set());
 
   private didAutoLoad = false;
+  private knownOrderIds = new Set<string>();
+  private pollTimer: any = null;
+  private readonly alertsPrefKey = 'ab_order_alerts_enabled';
 
   constructor(private http: HttpClient, protected auth: AuthService) {
     effect(() => {
@@ -119,15 +138,46 @@ export class Admin implements OnInit {
       if (ready && isAdmin && !this.didAutoLoad) {
         this.didAutoLoad = true;
         this.refresh();
+        this.startPolling();
       }
       if (ready && !isAdmin) {
         this.didAutoLoad = false;
+        this.stopPolling();
       }
     });
   }
 
   ngOnInit(): void {
-    // Data auto-loads via auth state effect.
+    if (!this.isBrowser) return;
+    if (!('Notification' in window)) {
+      this.alertsUnsupported.set(true);
+      return;
+    }
+    // Alerts are strictly opt-in: only restore push if the admin explicitly turned them on.
+    let pref = '';
+    try { pref = localStorage.getItem(this.alertsPrefKey) || ''; } catch {}
+    if (pref === 'on' && Notification.permission === 'granted') {
+      this.alertsEnabled.set(true);
+      void this.subscribeToPush().catch(() => {});
+    } else {
+      this.alertsEnabled.set(false);
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.stopPolling();
+  }
+
+  private startPolling(): void {
+    if (!this.isBrowser) return;
+    if (this.pollTimer) return;
+    this.pollTimer = setInterval(() => {
+      if (this.auth.isAdmin() && !this.loading()) this.loadOrders(true);
+    }, 20000);
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; }
   }
 
   protected signIn(): void {
@@ -166,13 +216,181 @@ export class Admin implements OnInit {
     this.loadProducts();
   }
 
-  protected loadOrders(): void {
-    this.loading.set(true);
-    this.error.set('');
+  protected loadOrders(silent = false): void {
+    if (!silent) { this.loading.set(true); this.error.set(''); }
     this.http.get<{ orders: Order[] }>('/api/orders', { headers: this.auth.headers() }).subscribe({
-      next: (res) => { this.orders.set(res.orders || []); this.loading.set(false); },
-      error: (err) => { this.loading.set(false); this.error.set(err?.error?.message || 'Could not load orders.'); },
+      next: (res) => {
+        const next = res.orders || [];
+        this.detectNewOrders(next, silent);
+        this.orders.set(next);
+        this.loading.set(false);
+      },
+      error: (err) => {
+        this.loading.set(false);
+        if (!silent) this.error.set(err?.error?.message || 'Could not load orders.');
+      },
     });
+  }
+
+  private detectNewOrders(next: Order[], silent: boolean): void {
+    const ids = new Set(next.map((o) => String(o.id)));
+    if (this.knownOrderIds.size === 0) {
+      this.knownOrderIds = ids;
+      return;
+    }
+    const fresh = next.filter((o) => !this.knownOrderIds.has(String(o.id)));
+    this.knownOrderIds = ids;
+    if (!silent || fresh.length === 0) return;
+    const first = fresh[0];
+    const msg = fresh.length === 1
+      ? `New order: ${first.customerName || 'Customer'} (${first.product || 'Order'})`
+      : `${fresh.length} new orders received`;
+    this.newOrderNotice.set(msg);
+    if (this.alertsEnabled()) {
+      this.playNotificationSound();
+      if (this.isBrowser && 'Notification' in window && Notification.permission === 'granted') {
+        try { new Notification('A.B Hair & Cosmetics', { body: msg }); } catch {}
+      }
+    }
+    setTimeout(() => {
+      if (this.newOrderNotice() === msg) this.newOrderNotice.set('');
+    }, 8000);
+  }
+
+  private requestNotificationPermission(): Promise<void> {
+    if (!this.isBrowser || !('Notification' in window) || Notification.permission !== 'default') return Promise.resolve();
+    try { return Promise.resolve(Notification.requestPermission()).then(() => undefined).catch(() => undefined); }
+    catch { return Promise.resolve(); }
+  }
+
+  protected async toggleNotifications(): Promise<void> {
+    if (!this.isBrowser || this.alertsBusy()) return;
+    this.alertsBusy.set(true);
+    try {
+      if (this.alertsEnabled()) {
+        await this.disableNotifications();
+      } else {
+        await this.enableNotifications();
+      }
+    } finally {
+      this.alertsBusy.set(false);
+    }
+  }
+
+  /** Manual opt-in: requested only when the admin clicks the alerts toggle. */
+  protected async enableNotifications(): Promise<void> {
+    if (!this.isBrowser) return;
+    if (!('Notification' in window)) {
+      this.alertsUnsupported.set(true);
+      this.showAlertNotice('Notifications are not supported on this browser.');
+      return;
+    }
+    try {
+      if (Notification.permission === 'default') await this.requestNotificationPermission();
+      if (Notification.permission !== 'granted') {
+        this.alertsEnabled.set(false);
+        try { localStorage.setItem(this.alertsPrefKey, 'off'); } catch {}
+        this.showAlertNotice('Please allow notifications in your browser settings to receive order alerts.');
+        return;
+      }
+      await this.subscribeToPush();
+      this.alertsEnabled.set(true);
+      try { localStorage.setItem(this.alertsPrefKey, 'on'); } catch {}
+      this.showAlertNotice('Order alerts are on — you will be notified even when this page is closed.');
+    } catch (e: any) {
+      this.showAlertNotice(e?.message || 'Could not enable notifications.');
+    }
+  }
+
+  /** Manual opt-out: removes the push subscription from this browser and the server. */
+  protected async disableNotifications(): Promise<void> {
+    if (!this.isBrowser) return;
+    this.alertsEnabled.set(false);
+    try { localStorage.setItem(this.alertsPrefKey, 'off'); } catch {}
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.ready.catch(() => null);
+        const sub = await reg?.pushManager?.getSubscription();
+        if (sub) {
+          const endpoint = sub.endpoint;
+          const unsubscribed = await sub.unsubscribe();
+          if (unsubscribed && endpoint && this.auth.token()) {
+            await fetch('/api/admin/push-unsubscribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.auth.token()}` },
+              body: JSON.stringify({ endpoint }),
+            }).catch(() => {});
+          }
+        }
+      }
+      this.showAlertNotice('Order alerts are off.');
+    } catch (e: any) {
+      this.showAlertNotice(e?.message || 'Could not turn off order alerts.');
+    }
+  }
+
+  private showAlertNotice(msg: string): void {
+    this.newOrderNotice.set(msg);
+    setTimeout(() => { if (this.newOrderNotice() === msg) this.newOrderNotice.set(''); }, 6000);
+  }
+
+  private async subscribeToPush(): Promise<void> {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    const keyRes = await fetch('/api/push/public-key');
+    const keyData = await keyRes.json().catch(() => ({} as any));
+    if (!keyData?.configured || !keyData?.publicKey) return; // browser notifications still work
+    const key = this.urlBase64ToUint8Array(String(keyData.publicKey));
+    const existing = await reg.pushManager.getSubscription();
+    // Resubscribe if the stored subscription was created with an older VAPID key.
+    const existingKey = existing ? new Uint8Array(existing.options.applicationServerKey as ArrayBuffer) : null;
+    const keyMatches = !!existingKey && existingKey.length === key.length && existingKey.every((v, i) => v === key[i]);
+    if (existing && !keyMatches) {
+      try { await existing.unsubscribe(); } catch {}
+    }
+    const sub = (keyMatches && existing) || await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: key as unknown as BufferSource,
+    });
+    const saveRes = await fetch('/api/admin/push-subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.auth.token()}` },
+      body: JSON.stringify({ subscription: sub }),
+    });
+    if (!saveRes.ok) {
+      const detail = await saveRes.json().catch(() => ({} as any));
+      throw new Error(detail?.message || 'Could not register this device for background alerts.');
+    }
+  }
+
+  private urlBase64ToUint8Array(base64String: string): Uint8Array {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(base64);
+    const out = new ArrayBuffer(raw.length);
+    const view = new Uint8Array(out);
+    for (let i = 0; i < raw.length; i++) view[i] = raw.charCodeAt(i);
+    return view;
+  }
+
+  private playNotificationSound(): void {
+    if (!this.isBrowser) return;
+    try {
+      const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.value = 0.04;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.18);
+      osc.onended = () => { try { ctx.close(); } catch {} };
+    } catch {}
   }
 
   protected loadProducts(): void {
@@ -193,9 +411,9 @@ export class Admin implements OnInit {
   protected orderView(order: Order): OrderView {
     let items: OrderItem[] = [];
     let payment = '';
-    let customerNote = '';
     try {
-      const parsed = JSON.parse(order.note || '');
+      const raw = String((order as any).note || '');
+      const parsed = raw ? JSON.parse(raw) : null;
       const cart = parsed?.ab_cart;
       if (cart && Array.isArray(cart.items)) {
         items = cart.items.map((it: any) => ({
@@ -207,10 +425,8 @@ export class Admin implements OnInit {
           lineTotal: Number(it?.lineTotal) || (this.parsePrice(String(it?.price || '')) * Math.max(1, Number(it?.qty) || 1)),
         })).filter((it: OrderItem) => it.name);
         payment = String(cart.payment || '');
-        customerNote = String(cart.customerNote || '');
       }
     } catch {
-      customerNote = order.note || '';
     }
 
     if (items.length === 0) {
@@ -224,13 +440,25 @@ export class Admin implements OnInit {
     }
 
     const total = items.reduce((sum, it) => sum + (Number(it.lineTotal) || (this.parsePrice(it.price) * it.qty)), 0);
-    return { ...order, items, payment, customerNote, total };
+    return { ...order, items, payment, total };
   }
 
   protected filteredOrders(): OrderView[] {
     const f = this.orderFilter();
-    const list = this.orders().map(o => this.orderView(o));
-    return f === 'all' ? list : list.filter(o => o.status === f);
+    const q = this.searchQuery().trim().toLowerCase();
+    let list = this.orders().map(o => this.orderView(o));
+    if (f !== 'all') list = list.filter(o => o.status === f);
+    if (q) {
+      list = list.filter((o) => [o.id, o.customerName, o.phone, o.email, o.product, o.address,
+        ...o.items.map((i) => i.name)].some((v) => String(v || '').toLowerCase().includes(q)));
+    }
+    return list;
+  }
+
+  protected totalSales(): number {
+    return this.orders()
+      .filter((o) => o.status !== 'cancelled')
+      .reduce((sum, o) => sum + this.orderView(o).total, 0);
   }
 
   protected groupedOrders(): OrderGroup[] {
@@ -342,6 +570,7 @@ export class Admin implements OnInit {
     this.productSuccess.set('');
     const name = this.productForm.name.trim();
     const price = this.productForm.price.trim();
+    const discountPrice = this.productForm.discountPrice.trim();
     const category = this.productForm.category.trim() || 'Hair';
     if (!name || !price) { this.productError.set('Product name and price are required.'); return; }
     if (!this.productForm.image) { this.productError.set('Please upload a product image.'); return; }
@@ -350,21 +579,135 @@ export class Admin implements OnInit {
       name,
       category,
       price: price.startsWith('TSh') ? price : `TSh ${price}`,
+      discountPrice: discountPrice ? (discountPrice.startsWith('TSh') ? discountPrice : `TSh ${discountPrice}`) : '',
       image: this.productForm.image,
       description: name,
-      note: this.productForm.note.trim() || 'Available',
+      available: true,
     }, { headers: this.auth.headers() }).subscribe({
       next: (res) => {
         this.productSaving.set(false);
         this.productSuccess.set('Product added to collection.');
         this.products.set([res.product, ...this.products()]);
-        this.productForm = { name: '', category: 'Hair', price: '', image: '', note: 'Available' };
+        this.productForm = { name: '', category: 'Hair', price: '', discountPrice: '', image: '' };
         this.showProductForm.set(false);
       },
       error: (err) => {
         this.productSaving.set(false);
         this.productError.set(err?.error?.message || 'Could not add product.');
       },
+    });
+  }
+
+  protected toggleEditProduct(product: Product): void {
+    if (this.editingProductId() === product.id) {
+      this.closeEditProduct();
+      return;
+    }
+    this.productError.set('');
+    this.productSuccess.set('');
+    this.editingProductId.set(product.id);
+    this.editForm = {
+      name: product.name || '',
+      category: product.category || 'Hair',
+      price: String(product.price || '').replace(/^TSh\s*/i, '').trim(),
+      discountPrice: String(product.discountPrice || '').replace(/^TSh\s*/i, '').trim(),
+      image: '',
+      available: product.available !== false,
+    };
+  }
+
+  protected closeEditProduct(): void {
+    this.editingProductId.set(null);
+    this.editForm = { name: '', category: 'Hair', price: '', discountPrice: '', image: '', available: true };
+  }
+
+  protected isEditing(productId: string): boolean {
+    return this.editingProductId() === productId;
+  }
+
+  protected editingProduct(): Product | null {
+    const id = this.editingProductId();
+    return id ? (this.products().find(p => p.id === id) || null) : null;
+  }
+
+  protected onEditImageSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    this.productError.set('');
+    if (!file) { this.editForm.image = ''; return; }
+    if (!file.type.startsWith('image/')) { this.productError.set('Please select an image file.'); input.value = ''; return; }
+    if (file.size > 8 * 1024 * 1024) { this.productError.set('Image is too large. Use an image under 8MB.'); input.value = ''; return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = String(reader.result || '');
+      const img = new Image();
+      img.onload = () => {
+        const max = 700;
+        let { width, height } = img;
+        if (width > max || height > max) { const scale = Math.min(max / width, max / height); width = Math.round(width * scale); height = Math.round(height * scale); }
+        const canvas = document.createElement('canvas');
+        canvas.width = width; canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { this.editForm.image = src; return; }
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, width, height); ctx.drawImage(img, 0, 0, width, height);
+        let dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        if (dataUrl.length > 180000) dataUrl = canvas.toDataURL('image/jpeg', 0.62);
+        if (dataUrl.length > 180000) dataUrl = canvas.toDataURL('image/jpeg', 0.52);
+        if (dataUrl.length > 180000) dataUrl = canvas.toDataURL('image/jpeg', 0.42);
+        this.editForm.image = dataUrl;
+      };
+      img.onerror = () => { this.productError.set('Could not read the selected image.'); };
+      img.src = src;
+    };
+    reader.onerror = () => { this.productError.set('Could not read the selected image.'); };
+    reader.readAsDataURL(file);
+  }
+
+  protected saveEditedProduct(product: Product): void {
+    this.productError.set('');
+    this.productSuccess.set('');
+    const name = this.editForm.name.trim();
+    const price = this.editForm.price.trim();
+    const discountPrice = this.editForm.discountPrice.trim();
+    const category = this.editForm.category.trim() || 'Hair';
+    if (!name || !price) { this.productError.set('Product name and price are required.'); return; }
+    const patch: Record<string, unknown> = {
+      name,
+      category,
+      price: price.startsWith('TSh') ? price : `TSh ${price}`,
+      discountPrice: discountPrice ? (discountPrice.startsWith('TSh') ? discountPrice : `TSh ${discountPrice}`) : '',
+      description: name,
+      available: this.editForm.available !== false,
+    };
+    if (this.editForm.image) patch['image'] = this.editForm.image;
+    this.editSaving.set(true);
+    this.http.patch<{ product: Product }>(`/api/products/${product.id}`, patch, { headers: this.auth.headers() }).subscribe({
+      next: (res) => {
+        this.editSaving.set(false);
+        this.products.set(this.products().map((p) => p.id === product.id ? res.product : p));
+        this.productSuccess.set(`${res.product.name} updated.`);
+        this.closeEditProduct();
+      },
+      error: (err) => {
+        this.editSaving.set(false);
+        this.productError.set(err?.error?.message || 'Could not update product.');
+      },
+    });
+  }
+
+  protected toggleAvailability(product: Product): void {
+    const next = product.available === false;
+    this.http.patch<{ product: Product }>(`/api/products/${product.id}`, { available: next }, { headers: this.auth.headers() }).subscribe({
+      next: (res) => { this.products.set(this.products().map((p) => p.id === product.id ? res.product : p)); },
+      error: (err) => { this.productError.set(err?.error?.message || 'Could not update product.'); },
+    });
+  }
+
+  protected setDiscount(product: Product, value: string): void {
+    const discountPrice = value.trim();
+    this.http.patch<{ product: Product }>(`/api/products/${product.id}`, { discountPrice: discountPrice ? (discountPrice.startsWith('TSh') ? discountPrice : `TSh ${discountPrice}`) : '' }, { headers: this.auth.headers() }).subscribe({
+      next: (res) => { this.products.set(this.products().map((p) => p.id === product.id ? res.product : p)); this.productSuccess.set(discountPrice ? `Discount set for ${product.name}.` : `Discount removed for ${product.name}.`); },
+      error: (err) => { this.productError.set(err?.error?.message || 'Could not update discount.'); },
     });
   }
 
@@ -391,12 +734,16 @@ export class Admin implements OnInit {
   }
 
   protected statusLabel(status: OrderStatus): string {
-    return ({ new: 'New', contacted: 'Contacted', completed: 'Completed', cancelled: 'Cancelled' } as const)[status];
+    return ({ new: 'New', contacted: 'Contacted', completed: 'Completed', delivered: 'Delivered', cancelled: 'Cancelled' } as const)[status];
   }
 
   protected waLink(order: Order): string {
-    const text = `Hello ${order.customerName}, this is A.B Hair & Cosmetics regarding your order (${order.product}).`;
-    return `https://wa.me/${String(order.phone || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(text)}`;
+    // E.164 digits with country code — direct WhatsApp chat, no "@" or local "07..." number.
+    return whatsAppChatUrl(order.phone);
+  }
+
+  protected callLink(order: Order): string {
+    return telUrl(order.phone);
   }
 
   protected toggleOrderForm(): void {
@@ -458,12 +805,24 @@ export class Admin implements OnInit {
     }
   }
 
+  protected bulkSetStatus(status: OrderStatus): void {
+    const ids = Array.from(this.selectedOrderIds());
+    if (ids.length === 0) return;
+    this.error.set('');
+    for (const id of ids) {
+      this.http.patch<{ order: Order }>(`/api/orders/${id}`, { status }, { headers: this.auth.headers() }).subscribe({
+        next: (res) => { this.orders.set(this.orders().map(o => o.id === id ? res.order : o)); },
+        error: (err) => { this.error.set(err?.error?.message || `Could not update order ${id.slice(0, 8)}.`); },
+      });
+    }
+    this.clearSelection();
+  }
+
   protected onOrderProductSelect(productId: string): void {
     this.orderForm.selectedProductId = productId;
     const p = this.products().find(x => x.id === productId);
     if (p) {
       this.orderForm.product = p.name;
-      if (!this.orderForm.note) this.orderForm.note = '';
     }
   }
 
@@ -472,10 +831,20 @@ export class Admin implements OnInit {
     this.orderSaveSuccess.set('');
     const customerName = this.orderForm.customerName.trim();
     const phone = this.orderForm.phone.trim();
+    const email = this.orderForm.email.trim();
     const product = this.orderForm.product.trim();
     const quantity = Math.max(1, Number(this.orderForm.quantity) || 1);
-    if (!customerName || !phone || !product) {
-      this.orderSaveError.set('Customer name, phone, and product are required.');
+    if (!customerName || !phone || !email || !product) {
+      this.orderSaveError.set('Customer name, WhatsApp number, email, and product are required.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      this.orderSaveError.set('Please enter a valid email address for the customer receipt.');
+      return;
+    }
+    const normalizedPhone = formatPhone(phone);
+    if (!normalizePhoneDigits(phone)) {
+      this.orderSaveError.set('Please enter a valid WhatsApp number with country code (e.g. 0712 345 678 or +255 712 345 678).');
       return;
     }
     if (this.orderForm.deliveryMethod === 'Delivery' && !this.orderForm.address.trim()) {
@@ -484,7 +853,7 @@ export class Admin implements OnInit {
     }
 
     const selected = this.products().find(x => x.id === this.orderForm.selectedProductId);
-    let note = this.orderForm.note.trim();
+    let note = '';
     if (selected) {
       const meta = {
         ab_cart: {
@@ -498,7 +867,6 @@ export class Admin implements OnInit {
           }],
           subtotal: this.parsePrice(selected.price) * quantity,
           payment: 'Manual',
-          customerNote: this.orderForm.note.trim(),
         },
       };
       note = JSON.stringify(meta);
@@ -507,8 +875,8 @@ export class Admin implements OnInit {
     this.orderSaving.set(true);
     this.http.post<{ order: Order }>('/api/orders', {
       customerName,
-      phone,
-      email: this.orderForm.email.trim(),
+      phone: normalizedPhone,
+      email,
       deliveryMethod: this.orderForm.deliveryMethod,
       address: this.orderForm.address.trim(),
       product,
@@ -519,7 +887,7 @@ export class Admin implements OnInit {
         this.orderSaving.set(false);
         this.orderSaveSuccess.set('Order added.');
         this.orders.set([res.order as Order, ...this.orders()]);
-        this.orderForm = { customerName: '', phone: '', email: '', deliveryMethod: 'Pickup', address: '', product: '', quantity: 1, note: '', selectedProductId: '' };
+        this.orderForm = { customerName: '', phone: '', email: '', deliveryMethod: 'Pickup', address: '', product: '', quantity: 1, selectedProductId: '' };
         this.showOrderForm.set(false);
         this.loadOrders();
       },

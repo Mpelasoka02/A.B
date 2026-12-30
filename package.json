@@ -7,7 +7,9 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
-    "serve:ssr:MPELA": "node dist/MPELA/server/server.mjs"
+    "serve:ssr:MPELA": "node dist/MPELA/server/server.mjs",
+    "cf:dev": "npm run build && node scripts/patch-worker-build.mjs && npx wrangler dev",
+    "cf:deploy": "npm run build && node scripts/patch-worker-build.mjs && npx wrangler deploy"
   },
   "private": true,
   "packageManager": "npm@12.2.0",
@@ -20,6 +22,7 @@
     "@angular/platform-server": "^22.1.0",
     "@angular/router": "^22.1.0",
     "@angular/ssr": "^22.1.7",
+    "@aws-sdk/client-s3": "^3.1195.0",
     "@neon/config": "^1.16.0",
     "@neon/env": "^2.1.27",
     "@neondatabase/serverless": "^1.2.2",
@@ -27,7 +30,8 @@
     "express": "^5.1.0",
     "rxjs": "~7.8.0",
     "sharp": "^0.35.6",
-    "tslib": "^2.3.0"
+    "tslib": "^2.3.0",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@angular/build": "^22.1.7",
