@@ -366,12 +366,15 @@ button{ font:inherit; }
   .co-foot .btn-ghost, .co-foot .btn-brand{ width:100%; }
 }
 @media (max-width: 420px){
-  .shop-nav .inner{ gap:8px; }
-  .brand-logo{ gap:8px; min-width:0; flex:1; }
-  .brand-logo-img{ width:46px; height:46px; }
+  .shop-nav .inner{ gap:6px; padding:8px 10px; }
+  .brand-logo{ gap:6px; min-width:0; flex:0 1 auto; }
+  .brand-logo-img{ width:36px; height:36px; border-radius:9px; }
   .footer-mark{ width:46px; height:46px; }
-  .brand-logo .bn{ font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:160px; }
-  .nav-search input{ padding:9px 10px 9px 34px; font-size:12px; }
+  .brand-logo .bn{ font-size:12.5px; white-space:nowrap; max-width:none; }
+  .nav-search{ flex:1 1 80px; }
+  .nav-search input{ padding:9px 8px 9px 30px; font-size:12px; }
+  .search-ic{ left:10px; width:14px; height:14px; }
+  .cart-btn{ width:38px; height:38px; border-radius:10px; }
   .hero h1{ font-size:25px; }
   .product-grid{ gap:6px; }
   .pcard-body{ padding:7px 8px 8px; }
