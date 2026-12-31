@@ -86,21 +86,21 @@ button{ font:inherit; }
 .sort-sel:focus{ outline:none; border-color:#FF5A95; }
 
 /* Grid */
-.grid-wrap{ max-width:1200px; margin:6px auto 40px; padding:0 16px; }
+.grid-wrap{ max-width:1080px; margin:4px auto 32px; padding:0 16px; }
 .product-grid{
   display:grid;
   grid-template-columns:repeat(4, minmax(0,1fr));
-  gap:20px;
+  gap:14px;
 }
 .pcard{
-  background:#fff; border-radius:16px; overflow:hidden; height:100%;
-  display:flex; flex-direction:column; box-shadow:0 6px 22px rgba(20,20,40,.07);
+  background:#fff; border-radius:14px; overflow:hidden; height:100%;
+  display:flex; flex-direction:column; box-shadow:0 4px 16px rgba(20,20,40,.06);
   border:1px solid #f1eef0; transition:transform .28s cubic-bezier(.2,.7,.3,1), box-shadow .28s;
   opacity:0; transform:translateY(14px); animation:fadeUp .5s forwards;
 }
 @keyframes fadeUp{ to{ opacity:1; transform:none; } }
-.pcard:hover{ transform:translateY(-8px); box-shadow:0 16px 40px rgba(226,60,120,.18); }
-.pcard-media{ position:relative; aspect-ratio:1/1; background:linear-gradient(100deg,#f6f2f4 20%,#efe7eb 40%,#f6f2f4 60%) 0 0/200% 100%; overflow:hidden; animation:media-shimmer 1.5s linear infinite; }
+.pcard:hover{ transform:translateY(-5px); box-shadow:0 12px 28px rgba(226,60,120,.15); }
+.pcard-media{ position:relative; aspect-ratio:4/3; background:linear-gradient(100deg,#f6f2f4 20%,#efe7eb 40%,#f6f2f4 60%) 0 0/200% 100%; overflow:hidden; animation:media-shimmer 1.5s linear infinite; }
 @keyframes media-shimmer{ to{ background-position-x:-200%; } }
 .pcard-media img{ width:100%; height:100%; object-fit:cover; transition:transform .5s; }
 .pcard:hover .pcard-media img{ transform:scale(1.07); }
@@ -109,19 +109,19 @@ button{ font:inherit; }
   font-size:11px; font-weight:800; padding:5px 10px; border-radius:30px; z-index:2;
   box-shadow:0 4px 12px rgba(226,60,120,.4);
 }
-.pcard-body{ padding:14px; display:flex; flex-direction:column; flex:1; }
-.pcat{ font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:#FF5A95; font-weight:700; }
-.pname{ font-size:14.5px; font-weight:700; margin:4px 0 8px; line-height:1.3; color:#1c1c24;
-  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:38px; }
-.pprice-wrap{ margin-bottom:12px; min-height:42px; display:flex; flex-direction:column; justify-content:flex-end; gap:2px; }
-.pprice-old{ font-size:12px; color:#8a8a95; text-decoration:line-through; font-weight:500; line-height:1.2; }
-.pprice{ font-size:17px; font-weight:800; color:#000; margin-bottom:0; }
-.pprice .cur{ font-size:11px; color:#8a8a95; font-weight:600; margin-right:4px; }
+.pcard-body{ padding:11px 12px 12px; display:flex; flex-direction:column; flex:1; }
+.pcat{ font-size:10px; text-transform:uppercase; letter-spacing:.5px; color:#FF5A95; font-weight:700; }
+.pname{ font-size:13.5px; font-weight:700; margin:3px 0 6px; line-height:1.3; color:#1c1c24;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:34px; }
+.pprice-wrap{ margin-bottom:9px; min-height:36px; display:flex; flex-direction:column; justify-content:flex-end; gap:2px; }
+.pprice-old{ font-size:11px; color:#8a8a95; text-decoration:line-through; font-weight:500; line-height:1.2; }
+.pprice{ font-size:15.5px; font-weight:800; color:#000; margin-bottom:0; }
+.pprice .cur{ font-size:10px; color:#8a8a95; font-weight:600; margin-right:4px; }
 .btn-add{
   margin-top:auto; border:none; background:#ffe6f0; color:#e23c78;
-  font-weight:700; font-size:13.5px; padding:11px; border-radius:12px; cursor:pointer;
-  display:flex; align-items:center; justify-content:center; gap:7px; transition:.2s;
-  min-height:42px; -webkit-tap-highlight-color: transparent;
+  font-weight:700; font-size:12.5px; padding:8px; border-radius:10px; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; gap:6px; transition:.2s;
+  min-height:36px; -webkit-tap-highlight-color: transparent;
 }
 .btn-add:hover{ background:#FF5A95; color:#fff; transform:translateY(-2px); }
 .btn-add.added{ background:#16a34a; color:#fff; box-shadow:0 6px 16px rgba(22,163,74,.28); }
@@ -344,15 +344,17 @@ button{ font:inherit; }
   .chips{ flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:2px; }
   .chip{ padding:8px 14px; font-size:12px; }
   .sort-sel{ width:100%; max-width:none; }
-  .grid-wrap{ padding:0 12px; margin-bottom:28px; }
-  .product-grid{ grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; }
-  .pcard{ border-radius:14px; }
-  .pcard-body{ padding:10px; }
-  .pcat{ font-size:10px; }
-  .pname{ font-size:13px; min-height:34px; margin-bottom:6px; }
-  .pprice{ font-size:15px; margin-bottom:10px; }
-  .btn-add{ padding:10px 8px; font-size:12.5px; gap:6px; border-radius:10px; }
-  .btn-add svg{ width:14px; height:14px; }
+  .grid-wrap{ padding:0 12px; margin-bottom:24px; }
+  .product-grid{ grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
+  .pcard{ border-radius:12px; }
+  .pcard-media{ aspect-ratio:6/5; }
+  .pcard-body{ padding:8px 9px 9px; }
+  .pcat{ font-size:9px; }
+  .pname{ font-size:12px; min-height:30px; margin-bottom:4px; }
+  .pprice-wrap{ min-height:30px; margin-bottom:7px; }
+  .pprice{ font-size:13.5px; }
+  .btn-add{ padding:7px 6px; font-size:11.5px; gap:5px; border-radius:9px; min-height:32px; }
+  .btn-add svg{ width:13px; height:13px; }
   .footer-inner{ grid-template-columns:1fr; gap:20px; padding:28px 12px; }
   .footer-bottom{ padding:14px 12px 24px; font-size:12px; }
   .modal-wrap{ padding:10px; align-items:flex-end; }
@@ -371,11 +373,11 @@ button{ font:inherit; }
   .brand-logo .bn{ font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:160px; }
   .nav-search input{ padding:9px 10px 9px 34px; font-size:12px; }
   .hero h1{ font-size:25px; }
-  .product-grid{ gap:10px; }
-  .pcard-body{ padding:9px; }
-  .pname{ font-size:12.5px; min-height:32px; }
-  .pprice{ font-size:14px; }
-  .btn-add{ font-size:12px; padding:9px 6px; }
+  .product-grid{ gap:8px; }
+  .pcard-body{ padding:7px 8px 8px; }
+  .pname{ font-size:11.5px; min-height:28px; }
+  .pprice{ font-size:13px; }
+  .btn-add{ font-size:11px; padding:7px 4px; min-height:30px; }
   .checkout-panel{ border-radius:16px 16px 0 0; }
   .co-sec, .co-head, .co-foot{ padding-left:14px; padding-right:14px; }
   .co-head h5{ font-size:20px; }
