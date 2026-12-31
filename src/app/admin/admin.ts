@@ -74,8 +74,7 @@ export class Admin implements OnInit, OnDestroy {
   protected readonly products = signal<Product[]>([]);
   protected readonly orderFilter = signal<'all' | OrderStatus>('all');
   protected readonly searchQuery = signal('');
-  protected readonly activeTab = signal<'overview' | 'orders' | 'products'>('overview');
-  protected readonly sidebarOpen = signal(false);
+  protected readonly activeTab = signal<'orders' | 'products'>('orders');
   protected readonly newOrderNotice = signal('');
   protected readonly alertsEnabled = signal(false);
   protected readonly alertsUnsupported = signal(false);
@@ -84,7 +83,6 @@ export class Admin implements OnInit, OnDestroy {
   protected readonly signingIn = signal(false);
   protected readonly signInError = signal('');
   protected readonly showPassword = signal(false);
-  protected readonly showHelp = signal(false);
   protected signInForm = { email: '', password: '' };
 
   protected readonly productSaving = signal(false);
@@ -573,7 +571,6 @@ export class Admin implements OnInit, OnDestroy {
   protected goToOrders(filter: 'all' | OrderStatus = 'all'): void {
     this.orderFilter.set(filter);
     this.activeTab.set('orders');
-    this.sidebarOpen.set(false);
   }
 
   protected groupedOrders(): OrderGroup[] {
@@ -614,8 +611,24 @@ export class Admin implements OnInit, OnDestroy {
     this.expandedOrderId.set(this.expandedOrderId() === id ? null : id);
   }
 
+  protected openOrder(id: string): void {
+    this.goToOrders('all');
+    this.expandedOrderId.set(id);
+  }
+
   protected isExpanded(id: string): boolean {
     return this.expandedOrderId() === id;
+  }
+
+  protected selectedOrder(): OrderView | null {
+    const id = this.expandedOrderId();
+    if (!id) return null;
+    const order = this.orders().find((o) => o.id === id);
+    return order ? this.orderView(order) : null;
+  }
+
+  protected closeOrderModal(): void {
+    this.expandedOrderId.set(null);
   }
 
   protected count(status: OrderStatus): number {
@@ -632,7 +645,10 @@ export class Admin implements OnInit, OnDestroy {
   protected deleteOrder(order: Order): void {
     if (!confirm(`Delete order from ${order.customerName}?`)) return;
     this.http.delete(`/api/orders/${order.id}`, { headers: this.auth.headers() }).subscribe({
-      next: () => { this.orders.set(this.orders().filter(o => o.id !== order.id)); },
+      next: () => {
+        this.orders.set(this.orders().filter(o => o.id !== order.id));
+        if (this.expandedOrderId() === order.id) this.expandedOrderId.set(null);
+      },
       error: (err) => { this.error.set(err?.error?.message || 'Could not delete order.'); },
     });
   }

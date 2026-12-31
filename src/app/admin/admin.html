@@ -34,52 +34,15 @@
     </main>
   } @else {
 
-    <div class="app-shell" [class.sidebar-open]="sidebarOpen()">
-      <aside class="sidebar">
-        <div class="sidebar-brand">
-          <img class="brand-logo" src="/logo.jpg" alt="A.B Hair &amp; Cosmetics" />
-          <div class="brand-text">
-            <span class="brand-name">A.B Hair &amp; Cosmetics</span>
-            <span class="brand-tag">Admin</span>
-          </div>
-        </div>
-
-        <nav class="side-nav" aria-label="Dashboard sections">
-          <button type="button" class="side-link" [class.active]="activeTab() === 'overview'" (click)="activeTab.set('overview'); sidebarOpen.set(false)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-            <span>Overview</span>
-          </button>
-          <button type="button" class="side-link" [class.active]="activeTab() === 'orders'" (click)="activeTab.set('orders'); sidebarOpen.set(false)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 4h14v16H5z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.5 9h7M8.5 13h7M8.5 17h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-            <span>Orders</span>
-            @if (orders().length > 0) { <span class="side-badge">{{ orders().length }}</span> }
-          </button>
-          <button type="button" class="side-link" [class.active]="activeTab() === 'products'" (click)="activeTab.set('products'); sidebarOpen.set(false)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M4 7.5 12 12l8-4.5M12 12v9" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-            <span>Collection</span>
-            @if (products().length > 0) { <span class="side-badge">{{ products().length }}</span> }
-          </button>
-        </nav>
-
-        <div class="sidebar-foot">
-          <div class="sidebar-user">
-            <span class="sidebar-user-label">Signed in as</span>
-            <strong>{{ auth.user()?.email || auth.user()?.name }}</strong>
-          </div>
-          <button class="btn btn-subtle btn-block" type="button" (click)="logout()">Sign out</button>
-        </div>
-      </aside>
-
+    <div class="app-shell">
       <div class="shell-main">
         <header class="topbar">
           <div class="topbar-inner">
             <div class="topbar-left">
-              <button class="mobile-menu-btn" type="button" (click)="sidebarOpen.set(!sidebarOpen())" aria-label="Open menu">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-              </button>
+              <img class="topbar-logo" src="/logo.jpg" alt="A.B Hair &amp; Cosmetics" />
               <div>
                 <p class="eyebrow">A.B Hair &amp; Cosmetics</p>
-                <h1 class="topbar-title">{{ activeTab() === 'overview' ? 'Overview' : (activeTab() === 'orders' ? 'Orders' : 'Collection') }}</h1>
+                <h1 class="topbar-title">Admin</h1>
               </div>
             </div>
 
@@ -93,34 +56,38 @@
                 </button>
               }
               <button class="btn btn-secondary btn-xs" type="button" (click)="refresh()">Refresh</button>
+              <button class="btn btn-subtle btn-xs" type="button" (click)="logout()">Sign out</button>
+            </div>
+          </div>
+          <div class="topbar-tabs">
+            <div class="container topbar-tabs-inner">
+              <button type="button" class="top-tab" [class.active]="activeTab() === 'orders'" (click)="activeTab.set('orders')">
+                Orders
+                @if (orders().length > 0) { <span class="top-tab-count">{{ orders().length }}</span> }
+              </button>
+              <button type="button" class="top-tab" [class.active]="activeTab() === 'products'" (click)="activeTab.set('products')">
+                Collection
+                @if (products().length > 0) { <span class="top-tab-count">{{ products().length }}</span> }
+              </button>
             </div>
           </div>
         </header>
 
         <main class="main">
           <div class="container">
-            <div class="page-head">
+                        <div class="page-head">
               <div>
-                <p class="eyebrow">Dashboard</p>
-                <h2 class="page-heading">{{ activeTab() === 'overview' ? 'Business overview' : (activeTab() === 'orders' ? 'Orders' : 'Collection') }}</h2>
+                <h2 class="page-heading">{{ activeTab() === 'orders' ? 'Orders' : 'Collection' }}</h2>
                 <p class="page-lead">
-                  {{ activeTab() === 'overview' ? 'Track sales, order status, and recent activity at a glance.' : (activeTab() === 'orders' ? 'Track customer orders, update status, and contact customers quickly.' : 'Manage products, prices, discounts, and availability.') }}
+                  @if (activeTab() === 'orders') { {{ filteredOrders().length }} orders shown }
+                  @else { {{ products().length }} products in your collection }
                 </p>
               </div>
               <div class="action-buttons">
-                <button class="btn btn-subtle" type="button" (click)="showHelp.set(!showHelp())" [attr.aria-expanded]="showHelp()">
-                  {{ showHelp() ? 'Funga msaada' : 'Msaada' }}
-                </button>
-                @if (activeTab() === 'orders') {
-                  <button class="btn btn-primary" type="button" (click)="toggleOrderForm()">
-                    {{ showOrderForm() ? 'Close form' : '+ New order' }}
-                  </button>
-                } @else if (activeTab() === 'products') {
+                @if (activeTab() === 'products') {
                   <button class="btn btn-primary" type="button" (click)="toggleProductForm()">
-                    {{ showProductForm() ? 'Close form' : '+ Add product' }}
+                    {{ showProductForm() ? 'Close' : '+ Add product' }}
                   </button>
-                } @else {
-                  <button class="btn btn-primary" type="button" (click)="goToOrders('all')">View orders</button>
                 }
               </div>
             </div>
@@ -129,116 +96,6 @@
               <div class="alert alert-success notice" role="status">{{ newOrderNotice() }}</div>
             }
 
-            @if (showHelp()) {
-              <section class="card help-card">
-                <div class="panel-head help-head">
-                  <div>
-                    <h3 class="panel-title">Msaada wa haraka</h3>
-                    <span class="panel-sub">Mwongozo mfupi wa kutumia dashboard.</span>
-                  </div>
-                  <button type="button" class="btn btn-subtle btn-xs" (click)="showHelp.set(false)">Funga</button>
-                </div>
-                <div class="help-grid">
-                  <div class="help-item"><strong>Oda mpya</strong><span>Angalia tab ya <em>Orders</em>, bofya oda kuona maelezo, kisha wasiliana na mteja.</span></div>
-                  <div class="help-item"><strong>Kubadili status</strong><span>Chagua <em>Contacted</em>, <em>Completed</em>, au <em>Delivered</em> baada ya kumhudumia mteja.</span></div>
-                  <div class="help-item"><strong>Mauzo ya siku</strong><span>"Leo" inaonyesha mauzo na idadi ya oda za leo (zilizokamilika). "Completed sales" ni jumla ya oda zilizokamilika.</span></div>
-                  <div class="help-item"><strong>WhatsApp</strong><span>Kitufe cha WhatsApp kinafungua chat na ujumbe wa oda tayari kwa mteja.</span></div>
-                </div>
-              </section>
-            }
-
-            @if (activeTab() === 'overview') {
-              <section class="stats-grid">
-                <button type="button" class="stat-card" (click)="goToOrders('all')">
-                  <span class="stat-label">Mauzo ya leo</span>
-                  <strong class="stat-value">{{ formatMoney(todaySales()) }}</strong>
-                  <span class="stat-meta">{{ todayOrdersCount() }} oda leo</span>
-                </button>
-                <button type="button" class="stat-card" (click)="goToOrders('completed')">
-                  <span class="stat-label">Completed sales</span>
-                  <strong class="stat-value">{{ formatMoney(completedSales()) }}</strong>
-                  <span class="stat-meta">{{ completedOrdersCount() }} oda zilizokamilika</span>
-                </button>
-                <button type="button" class="stat-card" (click)="goToOrders('new')">
-                  <span class="stat-label">Oda zinazosubiri</span>
-                  <strong class="stat-value">{{ pendingOrdersCount() }}</strong>
-                  <span class="stat-meta">New + Contacted</span>
-                </button>
-                <button type="button" class="stat-card" (click)="activeTab.set('products'); sidebarOpen.set(false)">
-                  <span class="stat-label">Bidhaa</span>
-                  <strong class="stat-value">{{ products().length }}</strong>
-                  <span class="stat-meta">Kwenye collection</span>
-                </button>
-              </section>
-
-              <div class="charts-grid">
-                <section class="card chart-card">
-                  <div class="chart-head">
-                    <div>
-                      <h3 class="panel-title">Mauzo (siku 7)</h3>
-                      <span class="panel-sub">Jumla ya oda zisizo cancelled kwa kila siku.</span>
-                    </div>
-                    <span class="chart-pill">Leo: {{ formatMoney(todaySales()) }}</span>
-                  </div>
-                  <div class="bar-chart" aria-label="Sales last 7 days">
-                    @for (day of last7DaysSales(); track day.key) {
-                      <div class="bar-col">
-                        <div class="bar-value">{{ day.total ? formatMoney(day.total) : '—' }}</div>
-                        <div class="bar-track">
-                          <div class="bar-fill" [style.height.px]="chartBarHeight(day.total)" [class.bar-fill-empty]="day.total === 0"></div>
-                        </div>
-                        <div class="bar-label">{{ day.label }}</div>
-                        <div class="bar-count">{{ day.count }} oda</div>
-                      </div>
-                    }
-                  </div>
-                </section>
-
-                <section class="card chart-card">
-                  <div class="chart-head">
-                    <div>
-                      <h3 class="panel-title">Hali ya oda</h3>
-                      <span class="panel-sub">Muhtasari wa status za oda zote.</span>
-                    </div>
-                  </div>
-                  <div class="status-chart">
-                    @for (s of statusChart(); track s.status) {
-                      <button type="button" class="status-row" (click)="goToOrders(s.status)">
-                        <span class="status-name">{{ s.label }}</span>
-                        <div class="status-track"><div class="status-fill" [style.width.%]="statusBarWidth(s.count)" [style.background]="s.color"></div></div>
-                        <span class="status-count">{{ s.count }}</span>
-                      </button>
-                    }
-                  </div>
-                </section>
-              </div>
-
-              <section class="card section-gap">
-                <div class="card-head">
-                  <div>
-                    <h3 class="panel-title">Oda za hivi karibuni</h3>
-                    <span class="panel-sub">Oda 6 za mwisho.</span>
-                  </div>
-                  <button type="button" class="btn btn-subtle btn-xs" (click)="goToOrders('all')">Ona zote</button>
-                </div>
-                @if (recentOrders().length === 0) {
-                  <p class="empty-hint">Bado hakuna oda.</p>
-                } @else {
-                  <div class="recent-list">
-                    @for (order of recentOrders(); track order.id) {
-                      <button type="button" class="recent-row" (click)="goToOrders('all'); expandedOrderId.set(order.id)">
-                        <div class="recent-main">
-                          <span class="customer-name">{{ order.customerName }}</span>
-                          <span class="recent-meta">{{ order.items[0].name || order.product }} · {{ order.createdAt | date:'dd MMM, HH:mm' }}</span>
-                        </div>
-                        <span class="pill pill-{{order.status}}">{{ statusLabel(order.status) }}</span>
-                        <span class="order-row-total">{{ order.total ? formatMoney(order.total) : '-' }}</span>
-                      </button>
-                    }
-                  </div>
-                }
-              </section>
-            }
             @if (activeTab() === 'orders') {
               <div class="views" role="group" aria-label="Filter orders by status">
                 <button type="button" class="view-chip" [class.active]="orderFilter() === 'all'" (click)="orderFilter.set('all')">All <span class="chip-count">{{ orders().length }}</span></button>
@@ -251,41 +108,17 @@
 
               <section class="card">
                 <div class="card-head order-card-head">
-                  <div class="sales-stats">
-                    <span class="sales-summary"><span class="sales-label">Leo (mauzo)</span><strong>{{ formatMoney(todaySales()) }}</strong><span class="sales-meta">{{ todayOrdersCount() }} oda</span></span>
-                    <span class="sales-summary"><span class="sales-label">Completed sales</span><strong>{{ formatMoney(completedSales()) }}</strong><span class="sales-meta">{{ completedOrdersCount() }} oda</span></span>
-                    <span class="sales-summary sales-summary-muted"><span class="sales-label">Jumla (bila cancelled)</span><strong>{{ formatMoney(totalSales()) }}</strong></span>
-                  </div>
-                  <label class="search-wrap">
+                  <label class="search-wrap search-wrap-full">
                     <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                    <input class="input search-input" type="search" [(ngModel)]="searchQuery" name="orderSearch" placeholder="Search name, phone, product or #ref" />
+                    <input class="input search-input" type="search" [(ngModel)]="searchQuery" name="orderSearch" placeholder="Search name, phone, or product..." />
                   </label>
                 </div>
-
-                @if (selectedCount() > 0) {
-                  <div class="bulk-bar">
-                    <span class="bulk-count">{{ selectedCount() }} selected</span>
-                    <label class="bulk-field">
-                      <span>Mark as</span>
-                      <select class="input input-sm" (change)="bulkSetStatus($any($event.target).value)">
-                        <option value="">Choose status…</option>
-                        <option value="new">New</option>
-                        <option value="contacted">Contacted</option>
-                        <option value="completed">Completed</option>
-                        <option value="delivered">Delivered (Mzigo umefika)</option>
-                        <option value="cancelled">Cancelled</option>
-                      </select>
-                    </label>
-                    <button type="button" class="btn btn-danger btn-xs" (click)="deleteSelectedOrders()">Delete selected</button>
-                    <button type="button" class="btn btn-subtle btn-xs" (click)="clearSelection()">Clear</button>
-                  </div>
-                }
 
                 @if (showOrderForm()) {
                   <form class="panel" (ngSubmit)="createOrder()" novalidate>
                     <div class="panel-head">
-                      <h3 class="panel-title">Add manual order</h3>
-                      <span class="panel-sub">The customer receives an email receipt automatically.</span>
+                      <h3 class="panel-title">New order</h3>
+                      <span class="panel-sub">Create a manual order. The customer will receive an email receipt.</span>
                     </div>
                     <div class="form-grid">
                       <label class="field">
@@ -348,99 +181,129 @@
                   </div>
                 } @else {
                   <div class="order-list">
-                    @for (order of filteredOrders(); track order.id) {
+                    @for (order of filteredOrders(); track order.id; let i = $index) {
                       <article class="order-list-item" [class.expanded]="isExpanded(order.id)">
-                        <div class="order-row-main" role="button" tabindex="0" (click)="toggleOrderDetails(order.id)" (keydown.enter)="toggleOrderDetails(order.id)" (keydown.space)="toggleOrderDetails(order.id); $event.preventDefault()" [attr.aria-expanded]="isExpanded(order.id)">
-                          <label class="check order-row-check" (click)="$event.stopPropagation()">
-                            <input type="checkbox" [checked]="isSelected(order.id)" (change)="toggleSelected(order.id, $any($event.target).checked)" [attr.aria-label]="'Select order ' + order.id.slice(0,8)" />
-                          </label>
-
-                          <div class="order-row-toggle">
-                            <div class="order-row-primary">
-                              <div class="order-row-customer">
-                                <span class="order-ref">#{{ order.id.slice(0,8).toUpperCase() }}</span>
-                                <span class="customer-name">{{ order.customerName }}</span>
-                                <span class="customer-contact">{{ order.phone }}</span>
-                              </div>
-                              <div class="order-row-summary">
-                                <span class="order-summary-text">@for (item of order.items.slice(0, 2); track item.name + $index; let last = $last) { {{ item.qty }}× {{ item.name }}@if (!last && order.items.length <= 2) {, } }@if (order.items.length > 2) { +{{ order.items.length - 2 }} more }</span>
-                                <span class="order-row-meta">{{ order.createdAt | date:'dd MMM, HH:mm' }} · {{ order.deliveryMethod }}</span>
-                              </div>
-                            </div>
-
-                            <div class="order-row-secondary">
-                              <span class="order-row-total">{{ order.total ? formatMoney(order.total) : '-' }}</span>
-                              <span class="pill pill-{{order.status}}">{{ statusLabel(order.status) }}</span>
-                              <span class="order-expand-indicator" aria-hidden="true">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                              </span>
-                            </div>
+                        <div class="order-row-main order-row-simple">
+                          <span class="order-row-num">{{ i + 1 }}</span>
+                          <div class="order-row-customer">
+                            <span class="customer-name">{{ order.customerName }}</span>
+                            <span class="customer-contact">{{ order.phone }}</span>
                           </div>
-
-                          <div class="order-row-quick" (click)="$event.stopPropagation()">
-                            <a class="icon-btn icon-whatsapp" [href]="waLink(order)" target="_blank" rel="noopener noreferrer" title="WhatsApp" aria-label="Chat on WhatsApp">
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.5 11.6a8.5 8.5 0 0 1-12.4 7.5L3.5 20.5l1.5-4.4A8.5 8.5 0 1 1 20.5 11.6Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 9.2c.2 2.3 2 4.1 4.3 4.3l1.1-1.2 1.6.8c-.3 1.1-1.3 1.8-2.6 1.7-3.3-.2-5.8-2.7-6-6 0-1.3.6-2.3 1.7-2.6l.8 1.6-1.2 1.1Z" fill="currentColor"/></svg>
-                            </a>
-                            <a class="icon-btn" [href]="callLink(order)" title="Call" aria-label="Call customer">
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6.6 3.5h3l1.4 3.6-2 1.4a12 12 0 0 0 6.5 6.5l1.4-2 3.6 1.4v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-                            </a>
+                          <span class="order-row-date">{{ order.createdAt | date:'dd MMM, HH:mm' }}</span>
+                          <span class="order-row-total">{{ order.total ? formatMoney(order.total) : '-' }}</span>
+                          <span class="pill pill-{{order.status}} order-row-status">{{ statusLabel(order.status) }}</span>
+                          <div class="order-row-actions">
+                            <a class="btn btn-whatsapp btn-xs" [href]="waLink(order)" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">WhatsApp</a>
+                            <button type="button" class="btn btn-secondary btn-xs" (click)="toggleOrderDetails(order.id)">View</button>
                           </div>
                         </div>
-
-                        @if (isExpanded(order.id)) {
-                          <div class="order-expand-panel">
-                            <div class="detail-main">
-                              <h3 class="detail-title">Order details</h3>
-                              <div class="detail-items">
-                                @for (item of order.items; track item.name + $index) {
-                                  <div class="detail-item">
-                                    <div class="detail-thumb">
-                                      @if (item.image) { <img [src]="item.image" [alt]="item.name" loading="lazy" /> }
-                                      @else { <span>{{ item.qty }}×</span> }
-                                    </div>
-                                    <div class="detail-item-info">
-                                      <span class="detail-item-name">{{ item.name }}</span>
-                                      <span class="detail-item-meta">Qty {{ item.qty }}@if (item.price) { · {{ item.price }} }</span>
-                                    </div>
-                                    <span class="detail-item-total">@if (item.lineTotal) { {{ formatMoney(item.lineTotal) }} }</span>
-                                  </div>
-                                }
-                              </div>
-                              <div class="detail-meta">
-                                <span><strong>Phone:</strong> <a [href]="callLink(order)">{{ order.phone }}</a></span>
-                                @if (order.email) { <span><strong>Email:</strong> {{ order.email }}</span> }
-                                <span><strong>Delivery:</strong> {{ order.deliveryMethod }}</span>
-                                @if (order.address) { <span><strong>Address:</strong> {{ order.address }}</span> }
-                                @if (order.payment) { <span><strong>Payment:</strong> {{ order.payment }}</span> }
-                                <span><strong>Date:</strong> {{ order.createdAt | date:'medium' }}</span>
-                                <span><strong>Ref:</strong> #{{ order.id.slice(0,8).toUpperCase() }}</span>
-                              </div>
-                            </div>
-
-                            <div class="detail-side">
-                              <label class="field">
-                                <span class="field-label">Update status</span>
-                                <select class="input input-sm" [value]="order.status" (change)="setStatus(order, $any($event.target).value)">
-                                  <option value="new">New</option>
-                                  <option value="contacted">Contacted</option>
-                                  <option value="completed">Completed</option>
-                                  <option value="delivered">Delivered (Mzigo umefika)</option>
-                                  <option value="cancelled">Cancelled</option>
-                                </select>
-                              </label>
-                              <div class="detail-actions">
-                                <a class="btn btn-whatsapp btn-xs" [href]="waLink(order)" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-                                <a class="btn btn-secondary btn-xs" [href]="callLink(order)">Call</a>
-                                <button type="button" class="btn btn-danger btn-xs" (click)="deleteOrder(order)">Delete</button>
-                              </div>
-                            </div>
-                          </div>
-                        }
                       </article>
                     }
                   </div>
                 }
               </section>
+
+              @if (selectedOrder(); as order) {
+                <div class="modal-backdrop" (click)="closeOrderModal()">
+                  <section class="card product-modal order-modal" role="dialog" aria-modal="true" aria-label="Order details" (click)="$event.stopPropagation()">
+                    <div class="modal-head order-modal-head">
+                      <div class="modal-head-info">
+                        <p class="eyebrow">Order #{{ order.id.slice(0,8).toUpperCase() }}</p>
+                        <h2 class="modal-title">{{ order.customerName }}</h2>
+                        <p class="page-sub">{{ order.createdAt | date:'dd MMM yyyy, HH:mm' }}</p>
+                      </div>
+                      <div class="order-modal-head-side">
+                        <span class="pill pill-{{order.status}}">{{ statusLabel(order.status) }}</span>
+                        <button type="button" class="icon-btn modal-close" (click)="closeOrderModal()" aria-label="Close">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="order-modal-body">
+                      <div class="order-detail-section">
+                        <div class="order-detail-section-head">
+                          <h3 class="order-detail-title">Items</h3>
+                          <span class="order-detail-count">{{ order.items.length }} item{{ order.items.length === 1 ? '' : 's' }}</span>
+                        </div>
+                        <div class="detail-items">
+                          @for (item of order.items; track item.name + $index) {
+                            <div class="detail-item">
+                              <div class="detail-thumb">
+                                @if (item.image) { <img [src]="item.image" [alt]="item.name" loading="lazy" /> }
+                                @else { <span>{{ item.qty }}×</span> }
+                              </div>
+                              <div class="detail-item-info">
+                                <span class="detail-item-name">{{ item.name }}</span>
+                                <span class="detail-item-meta">Qty {{ item.qty }}@if (item.price) { · {{ item.price }} }</span>
+                              </div>
+                              <span class="detail-item-total">@if (item.lineTotal) { {{ formatMoney(item.lineTotal) }} } @else { - }</span>
+                            </div>
+                          }
+                        </div>
+                        <div class="order-total-row">
+                          <span>Total</span>
+                          <strong>{{ order.total ? formatMoney(order.total) : '-' }}</strong>
+                        </div>
+                      </div>
+
+                      <div class="order-detail-section">
+                        <div class="order-detail-section-head">
+                          <h3 class="order-detail-title">Customer details</h3>
+                        </div>
+                        <div class="order-detail-grid">
+                          <div class="detail-block">
+                            <span class="detail-label">Customer</span>
+                            <span class="detail-value">{{ order.customerName }}</span>
+                          </div>
+                          <div class="detail-block">
+                            <span class="detail-label">Phone</span>
+                            <a class="detail-value detail-link" [href]="callLink(order)">{{ order.phone }}</a>
+                          </div>
+                          <div class="detail-block">
+                            <span class="detail-label">Email</span>
+                            <span class="detail-value">{{ order.email || '-' }}</span>
+                          </div>
+                          <div class="detail-block">
+                            <span class="detail-label">Delivery</span>
+                            <span class="detail-value">{{ order.deliveryMethod || '-' }}</span>
+                          </div>
+                          <div class="detail-block detail-block-full">
+                            <span class="detail-label">Address</span>
+                            <span class="detail-value">{{ order.address || '-' }}</span>
+                          </div>
+                          <div class="detail-block">
+                            <span class="detail-label">Payment</span>
+                            <span class="detail-value">{{ order.payment || '-' }}</span>
+                          </div>
+                          <div class="detail-block">
+                            <span class="detail-label">Order date</span>
+                            <span class="detail-value">{{ order.createdAt | date:'dd MMM yyyy, HH:mm' }}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="order-modal-actions">
+                        <label class="field order-modal-status">
+                          <span class="field-label">Update status</span>
+                          <select class="input input-sm" [value]="order.status" (change)="setStatus(order, $any($event.target).value)">
+                            <option value="new">New</option>
+                            <option value="contacted">Contacted</option>
+                            <option value="completed">Completed</option>
+                            <option value="delivered">Delivered (Mzigo umefika)</option>
+                            <option value="cancelled">Cancelled</option>
+                          </select>
+                        </label>
+                        <div class="detail-actions">
+                          <a class="btn btn-whatsapp btn-xs" [href]="waLink(order)" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                          <a class="btn btn-secondary btn-xs" [href]="callLink(order)">Call</a>
+                          <button type="button" class="btn btn-danger btn-xs" (click)="deleteOrder(order); closeOrderModal()">Delete</button>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              }
             }
             @if (activeTab() === 'products') {
               <section class="card">
@@ -476,7 +339,6 @@
                       <label class="field field-full">
                         <span class="field-label">Product image <span class="req">*</span></span>
                         <input class="input" type="file" accept="image/*" (change)="onProductImageSelected($event)" />
-                        <span class="field-help">JPG or PNG, up to 8MB (automatically compressed).</span>
                       </label>
                     </div>
                     @if (productError()) { <p class="alert alert-error" role="alert">{{ productError() }}</p> }
@@ -486,8 +348,6 @@
                       </button>
                     </div>
                   </form>
-                } @else {
-                  <p class="empty-hint">Use “+ Add product” when you want to add another item.</p>
                 }
               </section>
 
@@ -579,7 +439,6 @@
           </div>
         </main>
       </div>
-      @if (sidebarOpen()) { <button type="button" class="sidebar-backdrop" (click)="sidebarOpen.set(false)" aria-label="Close menu"></button> }
     </div>
   }
 </div>
