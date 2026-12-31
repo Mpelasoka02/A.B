@@ -366,7 +366,7 @@
                             @if (product.image) { <img [src]="product.image" [alt]="product.name" loading="lazy" /> }
                             @else { <span>No image</span> }
                             @if (product.available === false) { <span class="product-badge-out">Out of stock</span> }
-                            @else if (discountPercent(product) > 0) { <span class="discount-badge">-{{ discountPercent(product) }}%</span> }
+                            @else if (discountPercent(product) > 0) { <span class="discount-badge">{{ discountPercent(product) }}% OFF</span> }
                             <span class="product-edit-hint">Edit</span>
                           </div>
                           <div class="product-body">
