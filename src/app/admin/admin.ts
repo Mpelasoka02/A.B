@@ -408,6 +408,17 @@ export class Admin implements OnInit, OnDestroy {
     return `TSh ${n.toLocaleString('en-US')}`;
   }
 
+  protected formatPriceLabel(value: string): string {
+    const n = this.parsePrice(value);
+    return n ? this.formatMoney(n) : String(value || '-');
+  }
+
+  protected discountPercent(product: Product): number {
+    const price = this.parsePrice(product.price);
+    const discount = this.parsePrice(product.discountPrice || '');
+    return price > 0 && discount > 0 && discount < price ? Math.round((1 - discount / price) * 100) : 0;
+  }
+
   protected orderView(order: Order): OrderView {
     let items: OrderItem[] = [];
     let payment = '';

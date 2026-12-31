@@ -366,14 +366,19 @@
                             @if (product.image) { <img [src]="product.image" [alt]="product.name" loading="lazy" /> }
                             @else { <span>No image</span> }
                             @if (product.available === false) { <span class="product-badge-out">Out of stock</span> }
+                            @else if (discountPercent(product) > 0) { <span class="discount-badge">-{{ discountPercent(product) }}%</span> }
                             <span class="product-edit-hint">Edit</span>
                           </div>
                           <div class="product-body">
                             <span class="product-cat">{{ product.category }}</span>
                             <h3 class="product-name">{{ product.name }}</h3>
                             <div class="product-prices">
-                              <span class="product-price" [class.price-old]="product.discountPrice">{{ product.price }}</span>
-                              @if (product.discountPrice) { <span class="product-discount">{{ product.discountPrice }}</span> }
+                              @if (product.discountPrice && discountPercent(product) > 0) {
+                                <span class="product-price price-old">{{ formatPriceLabel(product.price) }}</span>
+                                <span class="product-discount">{{ formatPriceLabel(product.discountPrice) }}</span>
+                              } @else {
+                                <span class="product-price">{{ formatPriceLabel(product.price) }}</span>
+                              }
                             </div>
                             <span class="product-click-note">{{ isEditing(product.id) ? 'Click again to close' : 'Click to edit' }}</span>
                           </div>

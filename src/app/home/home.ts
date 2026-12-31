@@ -162,6 +162,12 @@ export class Home implements OnInit {
     return !!(product.discountPrice || '').trim() && this.priceNumber(product.discountPrice || '') > 0;
   }
 
+  protected discountPercent(product: Product): number {
+    const price = this.priceNumber(product.price);
+    const discount = this.priceNumber(product.discountPrice || '');
+    return price > 0 && discount > 0 && discount < price ? Math.round((1 - discount / price) * 100) : 0;
+  }
+
   protected displayPrice(price: string): string {
     const n = this.priceNumber(price);
     return n ? this.formatNumber(n) : String(price || '').replace(/^TSh\s*/i, '');

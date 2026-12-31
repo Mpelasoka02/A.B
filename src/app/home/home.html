@@ -67,6 +67,7 @@
             <button class="pcard-hit" type="button" (click)="openProduct(product)" [attr.aria-label]="'View details for ' + product.name">
               <div class="pcard-media">
                 <img [src]="product.image" [alt]="product.description || product.name" loading="lazy" decoding="async" width="900" height="900" (error)="onImageError($event)" />
+                @if (hasDiscount(product) && discountPercent(product) > 0) { <span class="sale-badge">-{{ discountPercent(product) }}%</span> }
               </div>
             </button>
             <div class="pcard-body">
@@ -321,6 +322,7 @@
   <div class="product-modal" role="dialog" aria-modal="true" aria-label="Product details">
     <div class="product-modal-media">
       <img [src]="p.image" [alt]="p.description || p.name" (error)="onImageError($event)" />
+      @if (hasDiscount(p) && discountPercent(p) > 0) { <span class="sale-badge">-{{ discountPercent(p) }}%</span> }
     </div>
     <div class="product-modal-body">
       <button class="product-modal-close" type="button" aria-label="Close" (click)="closeProduct()">
