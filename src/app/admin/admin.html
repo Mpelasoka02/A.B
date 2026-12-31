@@ -363,7 +363,7 @@
                       <article class="product-card" [class.product-unavailable]="product.available === false" [class.editing]="isEditing(product.id)">
                         <div class="product-hit" role="button" tabindex="0" (click)="toggleEditProduct(product)" (keydown.enter)="toggleEditProduct(product)" (keydown.space)="toggleEditProduct(product); $event.preventDefault()" [attr.aria-expanded]="isEditing(product.id)" [attr.aria-label]="'Edit ' + product.name">
                           <div class="product-media">
-                            @if (product.image) { <img [src]="product.image" [alt]="product.name" loading="lazy" /> }
+                            @if (product.image) { <img [src]="product.image" [alt]="product.name" loading="lazy" decoding="async" /> }
                             @else { <span>No image</span> }
                             @if (product.available === false) { <span class="product-badge-out">Out of stock</span> }
                             @else if (discountPercent(product) > 0) { <span class="discount-badge">{{ discountPercent(product) }}% OFF</span> }

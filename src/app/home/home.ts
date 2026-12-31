@@ -51,11 +51,13 @@ export class Home implements OnInit {
 
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
+  // Keep the prerendered IDs/order in sync with the live catalogue so hydration
+  // reuses the same <img> elements instead of reloading every product photo.
   private readonly fallbackProducts: Product[] = [
-    { id: 'local-1', name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop', description: 'Natural looking lace front wig' },
-    { id: 'local-2', name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=65&w=650&auto=format&fit=crop', description: 'Soft body wave bundles' },
-    { id: 'local-3', name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=65&w=650&auto=format&fit=crop', description: 'Everyday beauty essentials' },
-    { id: 'local-4', name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=65&w=650&auto=format&fit=crop', description: 'Lip and face beauty products' },
+    { id: '5ca8a7c9-4c30-4432-9adb-35746245f81c', name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', discountPrice: 'TSh 12500', image: '/products/v2/lip-face.webp', description: 'Lip & Face Essentials', available: true },
+    { id: '234c8511-1b0a-48db-b86a-ba959bc347ce', name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', discountPrice: 'TSh 13000', image: '/products/v2/glow-beauty.webp', description: 'Everyday beauty essentials', available: true },
+    { id: 'e8a0a7ca-ed76-4e68-baab-c2602c474f88', name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', image: '/products/v2/body-wave.webp', description: 'Soft body wave bundles', available: true },
+    { id: '92c304d6-4837-4d8d-b125-9c76527ded60', name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', image: '/products/v2/lace-front-wig.webp', description: 'Natural looking lace front wig', available: true },
   ];
 
   protected readonly products = signal<Product[]>(this.fallbackProducts);

@@ -66,7 +66,7 @@
           <article class="pcard" [style.animation-delay]="(i * 40) + 'ms'">
             <button class="pcard-hit" type="button" (click)="openProduct(product)" [attr.aria-label]="'View details for ' + product.name">
               <div class="pcard-media">
-                <img [src]="product.image" [alt]="product.description || product.name" loading="lazy" decoding="async" width="900" height="900" (error)="onImageError($event)" />
+                <img [src]="product.image" [alt]="product.description || product.name" [attr.loading]="i < 4 ? 'eager' : 'lazy'" [attr.fetchpriority]="i === 0 ? 'high' : 'auto'" decoding="async" width="700" height="700" (error)="onImageError($event)" />
                 @if (hasDiscount(product) && discountPercent(product) > 0) { <span class="sale-badge">{{ discountPercent(product) }}% OFF</span> }
               </div>
             </button>

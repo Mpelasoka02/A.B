@@ -64,12 +64,13 @@ const SECURITY_HEADERS = {
   ].join('; '),
 };
 
-function withSecurityHeaders(response) {
+function withSecurityHeaders(response, cacheControl) {
   if (!response) return response;
   const headers = new Headers(response.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     if (!headers.has(name)) headers.set(name, value);
   }
+  if (cacheControl) headers.set('Cache-Control', cacheControl);
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -91,7 +92,10 @@ export default {
 
     if (envObj.ASSETS && typeof envObj.ASSETS.fetch === 'function') {
       const asset = await envObj.ASSETS.fetch(request);
-      if (asset && asset.status !== 404) return withSecurityHeaders(asset);
+      if (asset && asset.status !== 404) {
+        const longCache = url.pathname.startsWith('/products/') || url.pathname === '/logo.jpg';
+        return withSecurityHeaders(asset, longCache ? 'public, max-age=31536000, immutable' : undefined);
+      }
     }
 
     return withSecurityHeaders(await handleAsNodeRequest(PORT, request));

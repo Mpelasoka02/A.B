@@ -664,10 +664,10 @@ function writeJsonFile(file: string, value: unknown): void { writeFileSync(file,
 // same products as https://abhairandcosmetics.co.tz.
 function defaultProducts(): Product[] {
   return [
-    { id: '5ca8a7c9-4c30-4432-9adb-35746245f81c', createdAt: '2026-12-22T14:04:18.210Z', name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=65&w=650&auto=format&fit=crop', description: 'Lip & Face Essentials', note: 'Customer favourite', featured: true, available: true },
-    { id: '234c8511-1b0a-48db-b86a-ba959bc347ce', createdAt: '2026-12-22T14:04:17.958Z', name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', discountPrice: 'TSh 13000', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=65&w=650&auto=format&fit=crop', description: 'Everyday beauty essentials', note: 'Everyday glow', featured: true, available: true },
-    { id: 'e8a0a7ca-ed76-4e68-baab-c2602c474f88', createdAt: '2026-12-22T14:04:17.700Z', name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=65&w=650&auto=format&fit=crop', description: 'Soft body wave bundles', note: 'Soft & full', featured: true, available: true },
-    { id: '92c304d6-4837-4d8d-b125-9c76527ded60', createdAt: '2026-12-22T14:04:17.449Z', name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop', description: 'Natural looking lace front wig', note: 'Natural finish', featured: true, available: true },
+    { id: '5ca8a7c9-4c30-4432-9adb-35746245f81c', createdAt: '2026-12-22T14:04:18.210Z', name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', discountPrice: 'TSh 12500', image: '/products/v2/lip-face.webp', description: 'Lip & Face Essentials', note: 'Customer favourite', featured: true, available: true },
+    { id: '234c8511-1b0a-48db-b86a-ba959bc347ce', createdAt: '2026-12-22T14:04:17.958Z', name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', discountPrice: 'TSh 13000', image: '/products/v2/glow-beauty.webp', description: 'Everyday beauty essentials', note: 'Everyday glow', featured: true, available: true },
+    { id: 'e8a0a7ca-ed76-4e68-baab-c2602c474f88', createdAt: '2026-12-22T14:04:17.700Z', name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', discountPrice: '', image: '/products/v2/body-wave.webp', description: 'Soft body wave bundles', note: 'Soft & full', featured: true, available: true },
+    { id: '92c304d6-4837-4d8d-b125-9c76527ded60', createdAt: '2026-12-22T14:04:17.449Z', name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', discountPrice: '', image: '/products/v2/lace-front-wig.webp', description: 'Natural looking lace front wig', note: 'Natural finish', featured: true, available: true },
   ];
 }
 
@@ -677,7 +677,15 @@ function clean(value: unknown, max = 200): string { return String(value ?? '').t
 // huge and slow, so normalize them to small JPEGs on the server and serve them
 // through a dedicated image endpoint instead of inlining bytes in JSON.
 const MAX_IMAGE_CHARS = 120000; // ~90 KB binary after base64 decode
-const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop';
+const FALLBACK_IMAGE = '/products/v2/lace-front-wig.webp';
+// Serve the known catalogue images from our own Cloudflare assets so they load
+// fast and stay cached without repeated third-party fetches.
+const LOCAL_IMAGES: Array<[string, string]> = [
+  ['photo-1631214524020-7e18db9a8f92', '/products/v2/lip-face.webp'],
+  ['photo-1522337660859-02fbefca4702', '/products/v2/glow-beauty.webp'],
+  ['photo-1519699047748-de8e457a634e', '/products/v2/body-wave.webp'],
+  ['photo-1522337360788-8b13dee7a37e', '/products/v2/lace-front-wig.webp'],
+];
 async function optimizeImageUrl(input: string): Promise<string> {
   const value = String(input || '').trim();
   if (!value.startsWith('data:image/')) return value;
@@ -733,6 +741,8 @@ function mapProduct(row: any): Product {
 function productImageUrl(product: Product): string {
   const img = String(product.image || '').trim();
   if (img.startsWith('data:image/')) return `/api/products/${encodeURIComponent(product.id)}/image`;
+  const local = LOCAL_IMAGES.find(([needle]) => img.includes(needle));
+  if (local) return local[1];
   return img || FALLBACK_IMAGE;
 }
 function publicProduct(product: Product): Product {
