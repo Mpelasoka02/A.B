@@ -659,13 +659,15 @@ app.use(async (_req, _res, next) => {
 function readJsonFile<T>(file: string, fallback: T): T { try { return JSON.parse(readFileSync(file, 'utf8')) as T; } catch { return fallback; } }
 function writeJsonFile(file: string, value: unknown): void { writeFileSync(file, JSON.stringify(value, null, 2), 'utf8'); }
 
+// Offline fallback snapshot matching the live Neon `production` catalog so a
+// fresh checkout (without DATABASE_URL or local data/products.json) shows the
+// same products as https://abhairandcosmetics.co.tz.
 function defaultProducts(): Product[] {
-  const now = new Date().toISOString();
   return [
-    { id: randomUUID(), createdAt: now, name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop', description: 'Natural looking lace front wig', note: 'Natural finish', featured: true, available: true },
-    { id: randomUUID(), createdAt: now, name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=65&w=650&auto=format&fit=crop', description: 'Soft body wave bundles', note: 'Soft & full', featured: true, available: true },
-    { id: randomUUID(), createdAt: now, name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=65&w=650&auto=format&fit=crop', description: 'Everyday beauty essentials', note: 'Everyday glow', featured: true, available: true },
-    { id: randomUUID(), createdAt: now, name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=65&w=650&auto=format&fit=crop', description: 'Lip and face beauty products', note: 'Customer favourite', featured: true, available: true },
+    { id: '5ca8a7c9-4c30-4432-9adb-35746245f81c', createdAt: '2026-12-22T14:04:18.210Z', name: 'Lip & Face Essentials', category: 'Cosmetics', price: 'TSh 15,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1631214524020-7e18db9a8f92?q=65&w=650&auto=format&fit=crop', description: 'Lip & Face Essentials', note: 'Customer favourite', featured: true, available: true },
+    { id: '234c8511-1b0a-48db-b86a-ba959bc347ce', createdAt: '2026-12-22T14:04:17.958Z', name: 'Glow Beauty Set', category: 'Cosmetics', price: 'TSh 25,000', discountPrice: 'TSh 13000', image: 'https://images.unsplash.com/photo-1522337660859-02fbefca4702?q=65&w=650&auto=format&fit=crop', description: 'Everyday beauty essentials', note: 'Everyday glow', featured: true, available: true },
+    { id: 'e8a0a7ca-ed76-4e68-baab-c2602c474f88', createdAt: '2026-12-22T14:04:17.700Z', name: 'Body Wave Bundles', category: 'Hair', price: 'TSh 60,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1519699047748-de8e457a634e?q=65&w=650&auto=format&fit=crop', description: 'Soft body wave bundles', note: 'Soft & full', featured: true, available: true },
+    { id: '92c304d6-4837-4d8d-b125-9c76527ded60', createdAt: '2026-12-22T14:04:17.449Z', name: 'Lace Front Wig', category: 'Wigs', price: 'TSh 85,000', discountPrice: '', image: 'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=65&w=650&auto=format&fit=crop', description: 'Natural looking lace front wig', note: 'Natural finish', featured: true, available: true },
   ];
 }
 
