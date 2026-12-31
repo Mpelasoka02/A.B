@@ -272,8 +272,8 @@ function formatOrderEmail(order: Order, heading: string, intro: string): string 
     ? `<h3 style="margin:20px 0 8px;font-size:15px;color:#111">Order items</h3>
        <table style="border-collapse:collapse;width:100%;font-size:14px">
          <tr><th style="padding:6px 10px;border:1px solid #eee;text-align:left;color:#666;">Item</th><th style="padding:6px 10px;border:1px solid #eee;text-align:right;color:#666;">Qty</th><th style="padding:6px 10px;border:1px solid #eee;text-align:right;color:#666;">Total</th></tr>
-         ${cart.items.map((it) => `<tr><td style="padding:6px 10px;border:1px solid #eee;color:#111;">${escHtml(it.name)}</td><td style="padding:6px 10px;border:1px solid #eee;text-align:right;color:#111;">${it.qty}</td><td style="padding:6px 10px;border:1px solid #eee;text-align:right;color:#111;">${it.lineTotal ? `TZS ${it.lineTotal.toLocaleString('en-US')}` : '-'}</td></tr>`).join('')}
-         ${cart.subtotal ? `<tr><td colspan="2" style="padding:8px 10px;border:1px solid #eee;text-align:right;font-weight:700;color:#111;">Order total</td><td style="padding:8px 10px;border:1px solid #eee;text-align:right;font-weight:700;color:#111;">TZS ${cart.subtotal.toLocaleString('en-US')}</td></tr>` : ''}
+         ${cart.items.map((it) => `<tr><td style="padding:6px 10px;border:1px solid #eee;color:#111;">${escHtml(it.name)}</td><td style="padding:6px 10px;border:1px solid #eee;text-align:right;color:#111;">${it.qty}</td><td style="padding:6px 10px;border:1px solid #eee;text-align:right;color:#111;">${it.lineTotal ? `TSh ${it.lineTotal.toLocaleString('en-US')}` : '-'}</td></tr>`).join('')}
+         ${cart.subtotal ? `<tr><td colspan="2" style="padding:8px 10px;border:1px solid #eee;text-align:right;font-weight:700;color:#111;">Order total</td><td style="padding:8px 10px;border:1px solid #eee;text-align:right;font-weight:700;color:#111;">TSh ${cart.subtotal.toLocaleString('en-US')}</td></tr>` : ''}
        </table>`
     : '';
   return `<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#222">

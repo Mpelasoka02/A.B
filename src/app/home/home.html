@@ -76,9 +76,9 @@
               <div class="pprice-wrap">
                 @if (hasDiscount(product)) {
                   <div class="pprice-old">TSh {{ displayPrice(product.price) }}</div>
-                  <div class="pprice"><span class="cur">TZS</span>{{ displayPrice(product.discountPrice!) }}</div>
+                  <div class="pprice is-sale">TSh {{ displayPrice(product.discountPrice!) }}</div>
                 } @else {
-                  <div class="pprice"><span class="cur">TZS</span>{{ displayPrice(product.price) }}</div>
+                  <div class="pprice">TSh {{ displayPrice(product.price) }}</div>
                 }
               </div>
               <button class="btn-add" type="button" (click)="addToCart(product)" [class.added]="justAddedId() === product.id" [class.unavailable]="!isAvailable(product)" [disabled]="!isAvailable(product)">
@@ -166,7 +166,12 @@
               <img [src]="item.product.image" [alt]="item.product.name" width="60" height="60" (error)="onImageError($event)" />
               <div class="info">
                 <p class="nm">{{ item.product.name }}</p>
-                <p class="pr">TSh {{ displayPrice(item.product.price) }}</p>
+                @if (hasDiscount(item.product)) {
+                  <p class="pr-old">TSh {{ displayPrice(item.product.price) }}</p>
+                  <p class="pr">TSh {{ displayPrice(item.product.discountPrice!) }}</p>
+                } @else {
+                  <p class="pr">TSh {{ displayPrice(item.product.price) }}</p>
+                }
                 <div class="stepper">
                   <button type="button" (click)="decreaseQty(item.product.id)" aria-label="Decrease quantity">−</button>
                   <input class="qty-input" type="number" min="1" max="99" inputmode="numeric" [value]="item.qty"
@@ -187,7 +192,7 @@
       <div class="cart-foot">
         <div class="row-sub">
           <span>Subtotal</span>
-          <span>TZS {{ formatNumber(cartSubtotal()) }}</span>
+          <span>TSh {{ formatNumber(cartSubtotal()) }}</span>
         </div>
         <p class="muted-sm">Delivery charges (if any) are communicated after order.</p>
         <button class="btn-brand full" type="button" (click)="openCheckout()" [disabled]="cartItems().length === 0">Continue to order</button>
@@ -234,12 +239,12 @@
             @for (item of cartItems(); track item.product.id) {
               <div class="sum-line">
                 <span>{{ item.product.name }} × {{ item.qty }}</span>
-                <span>TZS {{ formatNumber(itemLineTotal(item)) }}</span>
+                <span>TSh {{ formatNumber(itemLineTotal(item)) }}</span>
               </div>
             }
             <div class="sum-line total">
               <span>Total</span>
-              <span>TZS {{ formatNumber(cartSubtotal()) }}</span>
+              <span>TSh {{ formatNumber(cartSubtotal()) }}</span>
             </div>
           </div>
         </div>
@@ -332,9 +337,9 @@
       <h2 class="pm-name">{{ p.name }}</h2>
       @if (hasDiscount(p)) {
         <div class="pm-price-old">TSh {{ displayPrice(p.price) }}</div>
-        <div class="pm-price"><span class="cur">TZS</span>{{ displayPrice(p.discountPrice!) }}</div>
+        <div class="pm-price is-sale">TSh {{ displayPrice(p.discountPrice!) }}</div>
       } @else {
-        <div class="pm-price"><span class="cur">TZS</span>{{ displayPrice(p.price) }}</div>
+        <div class="pm-price">TSh {{ displayPrice(p.price) }}</div>
       }
       <p class="pm-desc">{{ p.description || 'Beautiful product from A.B Hair & Cosmetics. Contact us on WhatsApp for more details.' }}</p>
       <div class="pm-qty-row">

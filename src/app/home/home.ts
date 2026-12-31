@@ -304,7 +304,7 @@ export class Home implements OnInit {
     const items = this.cartItems().map((i) => ({
       name: i.product.name,
       qty: i.qty,
-      price: i.product.price,
+      price: this.effectivePrice(i.product),
       image: i.product.image,
       category: i.product.category,
       lineTotal: this.itemLineTotal(i),
@@ -357,7 +357,7 @@ export class Home implements OnInit {
         `Jina: ${customerName.trim()}`,
         `Simu: ${normalizedPhone}`,
         `Oda: ${product}`,
-        `Jumla: TZS ${this.formatNumber(total)}`,
+        `Jumla: TSh ${this.formatNumber(total)}`,
         `Delivery: ${this.orderForm.deliveryMethod}`,
         this.orderForm.address?.trim() ? `Address: ${this.orderForm.address.trim()}` : '',
         `Ref: AB-${ref}`,
