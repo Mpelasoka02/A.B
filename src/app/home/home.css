@@ -11,8 +11,8 @@ button{ font:inherit; }
   border-bottom:1px solid #ececf1; box-shadow:0 2px 14px rgba(20,20,40,.05);
 }
 .shop-nav .inner{
-  max-width:1200px; margin:auto; padding:10px 16px;
-  display:flex; align-items:center; gap:14px;
+  max-width:1200px; margin:auto; padding:8px 16px;
+  display:flex; align-items:center; gap:12px;
 }
 .brand-logo{ display:flex; align-items:center; gap:10px; min-width:0; }
 .brand-mark{
@@ -23,7 +23,7 @@ button{ font:inherit; }
 .brand-text{ display:flex; flex-direction:column; line-height:1.1; min-width:0; }
 .brand-logo .bn{ font-size:17px; color:#000; font-weight:800; letter-spacing:.2px; white-space:nowrap; }
 .brand-logo .bt{ font-size:11px; color:#FF5A95; font-weight:600; margin-top:3px; white-space:nowrap; }
-.brand-logo-img{ width:64px; height:64px; border-radius:14px; object-fit:cover; flex:none; border:1px solid #ececf1; background:#fff; display:block; }
+.brand-logo-img{ width:56px; height:56px; border-radius:12px; object-fit:cover; flex:none; border:1px solid #ececf1; background:#fff; display:block; }
 .nav-search{ flex:1; max-width:460px; position:relative; }
 .nav-search input{
   width:100%; border:1.5px solid #ececf1; border-radius:40px;
@@ -33,7 +33,7 @@ button{ font:inherit; }
 .search-ic{ position:absolute; left:16px; top:50%; transform:translateY(-50%); color:#8a8a95; pointer-events:none; }
 .cart-btn{
   position:relative; border:none; background:#000; color:#fff;
-  width:46px; height:46px; border-radius:14px; flex:none;
+  width:42px; height:42px; border-radius:12px; flex:none;
   display:inline-flex; align-items:center; justify-content:center; transition:.2s; cursor:pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -47,10 +47,10 @@ button{ font:inherit; }
 .cart-badge.show{ transform:scale(1); }
 
 /* Hero */
-.hero{ max-width:1200px; margin:18px auto 0; padding:0 16px; }
+.hero{ max-width:1200px; margin:10px auto 0; padding:0 16px; }
 .hero-inner{
   background:linear-gradient(120deg,#000 0%, #2a1220 45%, #FF5A95 130%);
-  color:#fff; border-radius:24px; padding:38px 30px; position:relative; overflow:hidden;
+  color:#fff; border-radius:20px; padding:24px 24px; position:relative; overflow:hidden;
   box-shadow:0 6px 22px rgba(20,20,40,.07);
 }
 .hero-inner::after{
@@ -68,29 +68,29 @@ button{ font:inherit; }
   background:rgba(255,255,255,.12); padding:8px 14px; border-radius:30px; position:relative; }
 
 /* Toolbar */
-.toolbar{ max-width:1200px; margin:22px auto 6px; padding:0 16px;
-  display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
-.chips{ display:flex; gap:8px; overflow-x:auto; flex:1; padding-bottom:4px; scrollbar-width:none; }
+.toolbar{ max-width:1080px; margin:12px auto 4px; padding:0 16px;
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.chips{ display:flex; gap:6px; overflow-x:auto; flex:1; padding-bottom:2px; scrollbar-width:none; }
 .chips::-webkit-scrollbar{ display:none; }
 .chip{
   border:1.5px solid #ececf1; background:#fff; color:#333; white-space:nowrap;
-  padding:8px 16px; border-radius:30px; font-size:13px; font-weight:600; cursor:pointer; transition:.18s;
+  padding:7px 14px; border-radius:30px; font-size:12.5px; font-weight:600; cursor:pointer; transition:.18s;
 }
 .chip:hover{ border-color:#FF5A95; color:#FF5A95; }
 .chip.active{ background:#000; border-color:#000; color:#fff; }
 .chip.active:hover{ background:#FF5A95; border-color:#FF5A95; color:#fff; }
 .sort-sel{
-  border:1.5px solid #ececf1; background:#fff; border-radius:30px; padding:8px 14px;
-  font-size:13px; font-weight:600; color:#333; cursor:pointer; flex:none; min-height:40px;
+  border:1.5px solid #ececf1; background:#fff; border-radius:30px; padding:7px 12px;
+  font-size:12.5px; font-weight:600; color:#333; cursor:pointer; flex:none; min-height:36px;
 }
 .sort-sel:focus{ outline:none; border-color:#FF5A95; }
 
 /* Grid */
-.grid-wrap{ max-width:1080px; margin:4px auto 32px; padding:0 16px; }
+.grid-wrap{ max-width:1080px; margin:2px auto 20px; padding:0 16px; }
 .product-grid{
   display:grid;
   grid-template-columns:repeat(4, minmax(0,1fr));
-  gap:14px;
+  gap:10px;
 }
 .pcard{
   background:#fff; border-radius:14px; overflow:hidden; height:100%;
@@ -133,9 +133,9 @@ button{ font:inherit; }
 .empty-text{ margin:0; font-size:14px; }
 
 /* Footer */
-.site-footer{ background:#fff; border-top:1px solid #ececf1; margin-top:20px; }
+.site-footer{ background:#fff; border-top:1px solid #ececf1; margin-top:0; }
 .footer-inner{
-  max-width:1200px; margin:0 auto; padding:34px 16px;
+  max-width:1200px; margin:0 auto; padding:24px 16px;
   display:grid; grid-template-columns:1.2fr 1fr 1fr; gap:28px;
 }
 .footer-brand-row{ display:flex; align-items:center; gap:12px; }
@@ -335,17 +335,17 @@ button{ font:inherit; }
   .nav-search input{ padding:10px 14px 10px 38px; font-size:13px; }
   .search-ic{ left:14px; }
   .cart-btn{ width:42px; height:42px; border-radius:12px; }
-  .hero{ margin-top:12px; padding:0 12px; }
-  .hero-inner{ padding:24px 18px; border-radius:20px; }
+  .hero{ margin-top:8px; padding:0 12px; }
+  .hero-inner{ padding:18px 14px; border-radius:16px; }
   .hero h1{ font-size:28px; }
   .hero p{ font-size:13px; line-height:1.7; }
   .hero .addr{ font-size:12px; padding:7px 12px; }
-  .toolbar{ margin:16px auto 4px; padding:0 12px; gap:10px; }
+  .toolbar{ margin:10px auto 2px; padding:0 12px; gap:8px; }
   .chips{ flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:2px; }
-  .chip{ padding:8px 14px; font-size:12px; }
-  .sort-sel{ width:100%; max-width:none; }
-  .grid-wrap{ padding:0 12px; margin-bottom:24px; }
-  .product-grid{ grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
+  .chip{ padding:7px 12px; font-size:12px; }
+  .sort-sel{ width:100%; max-width:none; min-height:34px; padding:6px 12px; }
+  .grid-wrap{ padding:0 12px; margin-bottom:16px; }
+  .product-grid{ grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
   .pcard{ border-radius:12px; }
   .pcard-media{ aspect-ratio:6/5; }
   .pcard-body{ padding:8px 9px 9px; }
@@ -355,7 +355,7 @@ button{ font:inherit; }
   .pprice{ font-size:13.5px; }
   .btn-add{ padding:7px 6px; font-size:11.5px; gap:5px; border-radius:9px; min-height:32px; }
   .btn-add svg{ width:13px; height:13px; }
-  .footer-inner{ grid-template-columns:1fr; gap:20px; padding:28px 12px; }
+  .footer-inner{ grid-template-columns:1fr; gap:14px; padding:20px 12px; }
   .footer-bottom{ padding:14px 12px 24px; font-size:12px; }
   .modal-wrap{ padding:10px; align-items:flex-end; }
   .checkout-panel{ width:100%; max-height:92vh; border-radius:20px 20px 0 0; }
@@ -373,7 +373,7 @@ button{ font:inherit; }
   .brand-logo .bn{ font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:160px; }
   .nav-search input{ padding:9px 10px 9px 34px; font-size:12px; }
   .hero h1{ font-size:25px; }
-  .product-grid{ gap:8px; }
+  .product-grid{ gap:6px; }
   .pcard-body{ padding:7px 8px 8px; }
   .pname{ font-size:11.5px; min-height:28px; }
   .pprice{ font-size:13px; }
