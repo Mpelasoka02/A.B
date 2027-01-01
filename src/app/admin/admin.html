@@ -124,6 +124,11 @@
                   <strong class="kpi-value">{{ products().length }}</strong>
                   <span class="kpi-meta">In collection</span>
                 </button>
+                <button type="button" class="kpi-card kpi-revenue" [class.kpi-active]="orderFilter() === 'completed'" (click)="orderFilter.set('completed')">
+                  <span class="kpi-label">Completed revenue</span>
+                  <strong class="kpi-value kpi-money">{{ formatMoney(completedRevenue()) }}</strong>
+                  <span class="kpi-meta">Total from completed orders</span>
+                </button>
               </div>
 
               <section class="card">
@@ -374,6 +379,10 @@
                         <input class="input" type="text" name="discountPrice" [(ngModel)]="productForm.discountPrice" placeholder="e.g. 38000" />
                       </label>
                       <label class="field field-full">
+                        <span class="field-label">Description <span class="field-help-inline">(shown when a customer opens the product)</span></span>
+                        <textarea class="input field-area" name="description" rows="3" maxlength="300" [(ngModel)]="productForm.description" placeholder="Describe the product, quality, sizes, or what is included..."></textarea>
+                      </label>
+                      <label class="field field-full">
                         <span class="field-label">Product image <span class="req">*</span></span>
                         <input class="input" type="file" accept="image/*" (change)="onProductImageSelected($event)" />
                       </label>
@@ -460,6 +469,10 @@
                     <label class="field">
                       <span class="field-label">Discount (optional)</span>
                       <input class="input input-sm" type="text" name="edit_discount" [(ngModel)]="editForm.discountPrice" placeholder="38000" />
+                    </label>
+                    <label class="field field-full">
+                      <span class="field-label">Description <span class="field-help-inline">(shown when a customer opens the product)</span></span>
+                      <textarea class="input input-sm field-area" name="edit_description" rows="3" maxlength="300" [(ngModel)]="editForm.description" placeholder="Describe the product, quality, sizes, or what is included..."></textarea>
                     </label>
                     <label class="field field-full">
                       <span class="field-label">Change image (optional)</span>

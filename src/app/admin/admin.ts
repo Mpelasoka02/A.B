@@ -94,6 +94,7 @@ export class Admin implements OnInit, OnDestroy {
     category: 'Hair',
     price: '',
     discountPrice: '',
+    description: '',
     image: '',
   };
 
@@ -104,6 +105,7 @@ export class Admin implements OnInit, OnDestroy {
     category: 'Hair',
     price: '',
     discountPrice: '',
+    description: '',
     image: '',
     available: true,
   };
@@ -646,6 +648,12 @@ export class Admin implements OnInit, OnDestroy {
     return this.orders().filter(o => o.status === status).length;
   }
 
+  protected completedRevenue(): number {
+    return this.orders()
+      .filter(o => o.status === 'completed')
+      .reduce((sum, o) => sum + this.orderView(o).total, 0);
+  }
+
   protected setStatus(order: Order, status: OrderStatus): void {
     this.http.patch<{ order: Order }>(`/api/orders/${order.id}`, { status }, { headers: this.auth.headers() }).subscribe({
       next: (res) => { this.orders.set(this.orders().map(o => o.id === order.id ? res.order : o)); },
@@ -713,6 +721,7 @@ export class Admin implements OnInit, OnDestroy {
     const name = this.productForm.name.trim();
     const price = this.productForm.price.trim();
     const discountPrice = this.productForm.discountPrice.trim();
+    const description = this.productForm.description.trim();
     const category = this.productForm.category.trim() || 'Hair';
     if (!name || !price) { this.productError.set('Product name and price are required.'); return; }
     if (!this.productForm.image) { this.productError.set('Please upload a product image.'); return; }
@@ -723,14 +732,14 @@ export class Admin implements OnInit, OnDestroy {
       price: price.startsWith('TSh') ? price : `TSh ${price}`,
       discountPrice: discountPrice ? (discountPrice.startsWith('TSh') ? discountPrice : `TSh ${discountPrice}`) : '',
       image: this.productForm.image,
-      description: name,
+      description: description || name,
       available: true,
     }, { headers: this.auth.headers() }).subscribe({
       next: (res) => {
         this.productSaving.set(false);
         this.productSuccess.set('Product added to collection.');
         this.products.set([res.product, ...this.products()]);
-        this.productForm = { name: '', category: 'Hair', price: '', discountPrice: '', image: '' };
+        this.productForm = { name: '', category: 'Hair', price: '', discountPrice: '', description: '', image: '' };
         this.showProductForm.set(false);
       },
       error: (err) => {
@@ -753,6 +762,7 @@ export class Admin implements OnInit, OnDestroy {
       category: product.category || 'Hair',
       price: String(product.price || '').replace(/^TSh\s*/i, '').trim(),
       discountPrice: String(product.discountPrice || '').replace(/^TSh\s*/i, '').trim(),
+      description: product.description || '',
       image: '',
       available: product.available !== false,
     };
@@ -760,7 +770,7 @@ export class Admin implements OnInit, OnDestroy {
 
   protected closeEditProduct(): void {
     this.editingProductId.set(null);
-    this.editForm = { name: '', category: 'Hair', price: '', discountPrice: '', image: '', available: true };
+    this.editForm = { name: '', category: 'Hair', price: '', discountPrice: '', description: '', image: '', available: true };
   }
 
   protected isEditing(productId: string): boolean {
@@ -811,6 +821,7 @@ export class Admin implements OnInit, OnDestroy {
     const name = this.editForm.name.trim();
     const price = this.editForm.price.trim();
     const discountPrice = this.editForm.discountPrice.trim();
+    const description = this.editForm.description.trim();
     const category = this.editForm.category.trim() || 'Hair';
     if (!name || !price) { this.productError.set('Product name and price are required.'); return; }
     const patch: Record<string, unknown> = {
@@ -818,7 +829,7 @@ export class Admin implements OnInit, OnDestroy {
       category,
       price: price.startsWith('TSh') ? price : `TSh ${price}`,
       discountPrice: discountPrice ? (discountPrice.startsWith('TSh') ? discountPrice : `TSh ${discountPrice}`) : '',
-      description: name,
+      description: description || name,
       available: this.editForm.available !== false,
     };
     if (this.editForm.image) patch['image'] = this.editForm.image;
