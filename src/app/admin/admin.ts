@@ -629,6 +629,10 @@ export class Admin implements OnInit, OnDestroy {
     return group.orders[0]?.status || 'new';
   }
 
+  protected openOrderDetails(id: string): void {
+    this.expandedOrderId.set(id);
+  }
+
   protected toggleOrderDetails(id: string): void {
     this.expandedOrderId.set(this.expandedOrderId() === id ? null : id);
   }

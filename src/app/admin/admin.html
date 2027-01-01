@@ -58,7 +58,6 @@
               <button class="btn btn-subtle btn-xs trash-toggle" type="button" (click)="openTrash()" title="View deleted orders">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2m-8 0 1 11h8l1-11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 Trash
-                @if (trashedOrders().length > 0) { <span class="trash-count">{{ trashedOrders().length }}</span> }
               </button>
               <button class="btn btn-secondary btn-xs" type="button" (click)="refresh()">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -161,7 +160,7 @@
                   <span>Date</span>
                   <span>Total</span>
                   <span>Status</span>
-                  <span class="head-actions">Actions</span>
+                  <span class="head-actions">Contact</span>
                 </div>
 
                 @if (showOrderForm()) {
@@ -233,7 +232,7 @@
                   <div class="order-list">
                     @for (order of filteredOrders(); track order.id; let i = $index) {
                       <article class="order-list-item" [class.expanded]="isExpanded(order.id)">
-                        <div class="order-row-main order-row-simple">
+                        <div class="order-row-main order-row-simple order-row-clickable" role="button" tabindex="0" (click)="openOrderDetails(order.id)" (keydown.enter)="openOrderDetails(order.id)" (keydown.space)="openOrderDetails(order.id); $event.preventDefault()">
                           <span class="order-row-num">{{ i + 1 }}</span>
                           <div class="order-row-customer">
                             <span class="customer-name">{{ order.customerName }}</span>
@@ -244,7 +243,6 @@
                           <span class="pill pill-{{order.status}} order-row-status">{{ statusLabel(order.status) }}</span>
                           <div class="order-row-actions">
                             <a class="btn btn-whatsapp btn-xs" [href]="waLink(order)" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">WhatsApp</a>
-                            <button type="button" class="btn btn-secondary btn-xs" (click)="toggleOrderDetails(order.id)">View</button>
                           </div>
                         </div>
                       </article>
@@ -511,7 +509,7 @@
       <div class="modal-head">
         <div>
           <div class="modal-eyebrow">Recover deleted orders</div>
-          <h2 class="modal-title">Trash ({{ trashedOrders().length }})</h2>
+          <h2 class="modal-title">Trash</h2>
         </div>
         <button type="button" class="icon-btn modal-close" (click)="closeTrash()" aria-label="Close">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
