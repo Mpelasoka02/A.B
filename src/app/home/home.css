@@ -237,6 +237,8 @@ button{ font:inherit; }
 .cart-empty-icon{ color:#e6e1e4; margin-bottom:10px; display:flex; justify-content:center; }
 .cart-empty p{ margin:0 0 16px; }
 .cart-foot{ border-top:1px solid #ececf1; padding:16px; background:#fff; }
+.cart-foot .btn-brand.full{ min-height:52px; font-size:16px; font-weight:800; border-radius:14px; box-shadow:0 6px 18px rgba(255,90,149,.28); letter-spacing:.01em; }
+.cart-foot .btn-brand.full:hover{ box-shadow:0 8px 22px rgba(226,60,120,.34); transform:translateY(-1px); }
 .row-sub{ display:flex; justify-content:space-between; font-size:15px; margin-bottom:4px; gap:16px; }
 .row-sub span:last-child{ font-weight:700; }
 .muted-sm{ font-size:12px; color:#8a8a95; line-height:1.7; margin:8px 0 0; }
@@ -304,13 +306,19 @@ button{ font:inherit; }
   color:#b33a3a; background:#fff5f5; border:1px solid #f2d6d6; border-radius:10px;
 }
 .co-error{ margin:16px 22px 0; }
-.co-foot{ padding:16px 22px; display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
+.co-foot{ padding:16px 22px 22px; display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
+.co-foot .btn-ghost{ min-height:52px; padding:12px 22px; }
+.co-foot .btn-brand{
+  flex:1 1 220px; min-height:54px; font-size:16px; font-weight:800; letter-spacing:.01em;
+  border-radius:13px; box-shadow:0 6px 18px rgba(255,90,149,.3);
+}
+.co-foot .btn-brand:hover{ box-shadow:0 8px 22px rgba(226,60,120,.36); transform:translateY(-1px); }
 .btn-brand, .btn-brand-link{
   background:#FF5A95; border:none; color:#fff; font-weight:700; border-radius:12px; padding:12px 20px; transition:.2s;
   cursor:pointer; font:inherit; font-size:14px; display:inline-flex; align-items:center; justify-content:center; text-decoration:none;
 }
 .btn-brand:hover, .btn-brand-link:hover{ background:#e23c78; color:#fff; }
-.btn-brand:disabled{ opacity:.7; cursor:not-allowed; }
+.btn-brand:disabled{ opacity:.7; cursor:not-allowed; transform:none !important; box-shadow:none !important; }
 
 .co-success{ padding:40px 24px; text-align:center; }
 .order-success-icon{

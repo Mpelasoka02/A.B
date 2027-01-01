@@ -42,7 +42,7 @@
               <img class="topbar-logo" src="/logo.jpg" alt="A.B Hair &amp; Cosmetics" />
               <div>
                 <p class="eyebrow">A.B Hair &amp; Cosmetics</p>
-                <h1 class="topbar-title">Admin</h1>
+                <h1 class="topbar-title">Store Admin</h1>
               </div>
             </div>
 
@@ -52,20 +52,23 @@
                   type="button" (click)="toggleNotifications()" [disabled]="alertsBusy()"
                   [attr.aria-pressed]="alertsEnabled()"
                   title="Turn order alerts on or off for this device">
-                  <span class="alerts-dot"></span>{{ alertsBusy() ? 'Updating…' : (alertsEnabled() ? 'Alerts: On' : 'Alerts: Off') }}
+                  <span class="alerts-dot"></span>{{ alertsBusy() ? 'Updating…' : (alertsEnabled() ? 'Alerts On' : 'Alerts Off') }}
                 </button>
               }
-              <button class="btn btn-secondary btn-xs" type="button" (click)="refresh()">Refresh</button>
+              <button class="btn btn-secondary btn-xs" type="button" (click)="refresh()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                Refresh
+              </button>
               <button class="btn btn-subtle btn-xs" type="button" (click)="logout()">Sign out</button>
             </div>
           </div>
           <div class="topbar-tabs">
-            <div class="container topbar-tabs-inner">
-              <button type="button" class="top-tab" [class.active]="activeTab() === 'orders'" (click)="activeTab.set('orders')">
+            <div class="container topbar-tabs-inner" role="tablist" aria-label="Admin sections">
+              <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'orders'" class="top-tab" [class.active]="activeTab() === 'orders'" (click)="activeTab.set('orders')">
                 Orders
                 @if (orders().length > 0) { <span class="top-tab-count">{{ orders().length }}</span> }
               </button>
-              <button type="button" class="top-tab" [class.active]="activeTab() === 'products'" (click)="activeTab.set('products')">
+              <button type="button" role="tab" [attr.aria-selected]="activeTab() === 'products'" class="top-tab" [class.active]="activeTab() === 'products'" (click)="activeTab.set('products')">
                 Collection
                 @if (products().length > 0) { <span class="top-tab-count">{{ products().length }}</span> }
               </button>
@@ -75,18 +78,21 @@
 
         <main class="main">
           <div class="container">
-                        <div class="page-head">
+            <div class="page-head">
               <div>
                 <h2 class="page-heading">{{ activeTab() === 'orders' ? 'Orders' : 'Collection' }}</h2>
                 <p class="page-lead">
-                  @if (activeTab() === 'orders') { {{ filteredOrders().length }} orders shown }
+                  @if (activeTab() === 'orders') { {{ filteredOrders().length }} of {{ orders().length }} orders shown }
                   @else { {{ products().length }} products in your collection }
                 </p>
               </div>
               <div class="action-buttons">
                 @if (activeTab() === 'products') {
                   <button class="btn btn-primary" type="button" (click)="toggleProductForm()">
-                    {{ showProductForm() ? 'Close' : '+ Add product' }}
+                    @if (!showProductForm()) {
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                    }
+                    {{ showProductForm() ? 'Close' : 'Add product' }}
                   </button>
                 }
               </div>
@@ -97,21 +103,52 @@
             }
 
             @if (activeTab() === 'orders') {
-              <div class="views" role="group" aria-label="Filter orders by status">
-                <button type="button" class="view-chip" [class.active]="orderFilter() === 'all'" (click)="orderFilter.set('all')">All <span class="chip-count">{{ orders().length }}</span></button>
-                <button type="button" class="view-chip" [class.active]="orderFilter() === 'new'" (click)="orderFilter.set('new')">New <span class="chip-count">{{ count('new') }}</span></button>
-                <button type="button" class="view-chip" [class.active]="orderFilter() === 'contacted'" (click)="orderFilter.set('contacted')">Contacted <span class="chip-count">{{ count('contacted') }}</span></button>
-                <button type="button" class="view-chip" [class.active]="orderFilter() === 'completed'" (click)="orderFilter.set('completed')">Completed <span class="chip-count">{{ count('completed') }}</span></button>
-                <button type="button" class="view-chip" [class.active]="orderFilter() === 'delivered'" (click)="orderFilter.set('delivered')">Delivered <span class="chip-count">{{ count('delivered') }}</span></button>
-                <button type="button" class="view-chip" [class.active]="orderFilter() === 'cancelled'" (click)="orderFilter.set('cancelled')">Cancelled <span class="chip-count">{{ count('cancelled') }}</span></button>
+              <div class="kpi-strip" aria-label="Order summary">
+                <button type="button" class="kpi-card" [class.kpi-active]="orderFilter() === 'all'" (click)="orderFilter.set('all')">
+                  <span class="kpi-label">Total orders</span>
+                  <strong class="kpi-value">{{ orders().length }}</strong>
+                  <span class="kpi-meta">All time</span>
+                </button>
+                <button type="button" class="kpi-card" [class.kpi-active]="orderFilter() === 'new'" (click)="orderFilter.set('new')">
+                  <span class="kpi-label">New orders</span>
+                  <strong class="kpi-value kpi-pink">{{ count('new') }}</strong>
+                  <span class="kpi-meta">Need attention</span>
+                </button>
+                <button type="button" class="kpi-card" [class.kpi-active]="orderFilter() === 'completed'" (click)="orderFilter.set('completed')">
+                  <span class="kpi-label">Completed</span>
+                  <strong class="kpi-value kpi-green">{{ count('completed') }}</strong>
+                  <span class="kpi-meta">Ready / done</span>
+                </button>
+                <button type="button" class="kpi-card" (click)="activeTab.set('products')">
+                  <span class="kpi-label">Products</span>
+                  <strong class="kpi-value">{{ products().length }}</strong>
+                  <span class="kpi-meta">In collection</span>
+                </button>
               </div>
 
               <section class="card">
-                <div class="card-head order-card-head">
-                  <label class="search-wrap search-wrap-full">
+                <div class="order-toolbar">
+                  <div class="views" role="group" aria-label="Filter orders by status">
+                    <button type="button" class="view-chip" [class.active]="orderFilter() === 'all'" (click)="orderFilter.set('all')">All <span class="chip-count">{{ orders().length }}</span></button>
+                    <button type="button" class="view-chip" [class.active]="orderFilter() === 'new'" (click)="orderFilter.set('new')">New <span class="chip-count">{{ count('new') }}</span></button>
+                    <button type="button" class="view-chip" [class.active]="orderFilter() === 'contacted'" (click)="orderFilter.set('contacted')">Contacted <span class="chip-count">{{ count('contacted') }}</span></button>
+                    <button type="button" class="view-chip" [class.active]="orderFilter() === 'completed'" (click)="orderFilter.set('completed')">Completed <span class="chip-count">{{ count('completed') }}</span></button>
+                    <button type="button" class="view-chip" [class.active]="orderFilter() === 'delivered'" (click)="orderFilter.set('delivered')">Delivered <span class="chip-count">{{ count('delivered') }}</span></button>
+                    <button type="button" class="view-chip" [class.active]="orderFilter() === 'cancelled'" (click)="orderFilter.set('cancelled')">Cancelled <span class="chip-count">{{ count('cancelled') }}</span></button>
+                  </div>
+                  <label class="search-wrap">
                     <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                    <input class="input search-input" type="search" [(ngModel)]="searchQuery" name="orderSearch" placeholder="Search name, phone, or product..." />
+                    <input class="input search-input" type="search" [(ngModel)]="searchQuery" name="orderSearch" placeholder="Search orders..." />
                   </label>
+                </div>
+
+                <div class="order-table-head" aria-hidden="true">
+                  <span>#</span>
+                  <span>Customer</span>
+                  <span>Date</span>
+                  <span>Total</span>
+                  <span>Status</span>
+                  <span class="head-actions">Actions</span>
                 </div>
 
                 @if (showOrderForm()) {
