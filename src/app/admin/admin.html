@@ -55,6 +55,11 @@
                   <span class="alerts-dot"></span>{{ alertsBusy() ? 'Updating…' : (alertsEnabled() ? 'Alerts On' : 'Alerts Off') }}
                 </button>
               }
+              <button class="btn btn-subtle btn-xs trash-toggle" type="button" (click)="openTrash()" title="View deleted orders">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2m-8 0 1 11h8l1-11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                Trash
+                @if (trashedOrders().length > 0) { <span class="trash-count">{{ trashedOrders().length }}</span> }
+              </button>
               <button class="btn btn-secondary btn-xs" type="button" (click)="refresh()">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 Refresh
@@ -100,6 +105,9 @@
 
             @if (newOrderNotice()) {
               <div class="alert alert-success notice" role="status">{{ newOrderNotice() }}</div>
+            }
+            @if (actionNotice()) {
+              <div class="alert alert-success notice" role="status">{{ actionNotice() }}</div>
             }
 
             @if (activeTab() === 'orders') {
@@ -494,6 +502,49 @@
           </div>
         </main>
       </div>
+    </div>
+  }
+
+  @if (trashOpen()) {
+    <div class="modal-backdrop" (click)="closeTrash()">
+    <section class="modal-card trash-modal" role="dialog" aria-modal="true" aria-label="Order trash" (click)="$event.stopPropagation()">
+      <div class="modal-head">
+        <div>
+          <div class="modal-eyebrow">Recover deleted orders</div>
+          <h2 class="modal-title">Trash ({{ trashedOrders().length }})</h2>
+        </div>
+        <button type="button" class="icon-btn modal-close" (click)="closeTrash()" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      @if (trashedOrders().length > 0) {
+        <div class="trash-list">
+          @for (order of trashedOrders(); track order.id) {
+            <div class="trash-item">
+              <div class="trash-info">
+                <strong>{{ order.customerName }}</strong>
+                <span>{{ order.phone }} · {{ order.product }} · {{ orderView(order).total ? formatMoney(orderView(order).total) : '' }}</span>
+                <small>Deleted {{ (order.deletedAt || order.deleted_at) ? ((order.deletedAt || order.deleted_at) | date:'d MMM yyyy, HH:mm') : '' }}</small>
+              </div>
+              <div class="trash-actions">
+                <button type="button" class="btn btn-primary btn-xs" [disabled]="trashBusy()" (click)="restoreTrashedOrder(order)">Restore</button>
+                <button type="button" class="btn btn-danger btn-xs" [disabled]="trashBusy()" (click)="deleteTrashedOrderPermanently(order)">Delete forever</button>
+              </div>
+            </div>
+          }
+        </div>
+        <div class="trash-foot">
+          <button type="button" class="btn btn-danger btn-xs" [disabled]="trashBusy()" (click)="emptyTrash()">Empty trash</button>
+          <button type="button" class="btn btn-subtle btn-xs" (click)="closeTrash()">Close</button>
+        </div>
+      } @else {
+        <p class="trash-empty">{{ trashBusy() ? 'Loading trash…' : 'Trash is empty. Deleted orders can be recovered here.' }}</p>
+        <div class="trash-foot">
+          <button type="button" class="btn btn-subtle btn-xs" (click)="closeTrash()">Close</button>
+        </div>
+      }
+    </section>
     </div>
   }
 </div>

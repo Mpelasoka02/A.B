@@ -65,6 +65,7 @@ interface Order {
   sizeLength?: string;
   color?: string;
   userId?: string | null;
+  deletedAt?: string | null;
 }
 interface User {
   id: string;
@@ -619,7 +620,8 @@ async function ensureNeonSchema(): Promise<void> {
     size_length text not null default '',
     color text not null default '',
     note text not null default '',
-    user_id uuid null references users(id) on delete set null
+    user_id uuid null references users(id) on delete set null,
+    deleted_at timestamptz null
   )`;
   await sql`create table if not exists push_subscriptions (
     id uuid primary key default gen_random_uuid(),
@@ -631,6 +633,7 @@ async function ensureNeonSchema(): Promise<void> {
   )`;
   await sql`alter table orders add column if not exists size_length text not null default ''`;
   await sql`alter table orders add column if not exists color text not null default ''`;
+  await sql`alter table orders add column if not exists deleted_at timestamptz null`;
   await sql`alter table products add column if not exists available boolean not null default true`;
   await sql`alter table products add column if not exists discount_price text not null default ''`;
   // Seed the starter catalogue once on a fresh database so the shop is never empty.
@@ -733,7 +736,7 @@ function mapUser(row: any): User {
   return { id: row.id, createdAt: row.created_at || row.createdAt, name: row.name, email: row.email, phone: row.phone || '', passwordHash: row.password_hash || row.passwordHash, role: row.role };
 }
 function mapOrder(row: any): Order {
-  return { id: row.id, createdAt: row.created_at || row.createdAt, status: row.status, customerName: row.customer_name ?? row.customerName, phone: formatOrderPhone(row.phone) || row.phone || '', email: row.email || '', deliveryMethod: row.delivery_method ?? row.deliveryMethod, address: row.address || '', product: row.product, quantity: row.quantity || 1, note: row.note || '', sizeLength: row.size_length ?? row.sizeLength ?? '', color: row.color ?? '', userId: row.user_id ?? row.userId ?? null };
+  return { id: row.id, createdAt: row.created_at || row.createdAt, status: row.status, customerName: row.customer_name ?? row.customerName, phone: formatOrderPhone(row.phone) || row.phone || '', email: row.email || '', deliveryMethod: row.delivery_method ?? row.deliveryMethod, address: row.address || '', product: row.product, quantity: row.quantity || 1, note: row.note || '', sizeLength: row.size_length ?? row.sizeLength ?? '', color: row.color ?? '', userId: row.user_id ?? row.userId ?? null, deletedAt: row.deleted_at ?? row.deletedAt ?? null };
 }
 function mapProduct(row: any): Product {
   return { id: row.id, createdAt: row.created_at || row.createdAt, name: row.name, category: row.category, price: row.price, discountPrice: row.discount_price ?? row.discountPrice ?? '', image: row.image || '', description: row.description || '', note: row.note || '', featured: !!row.featured, available: row.available !== false };
@@ -1018,10 +1021,12 @@ async function createOrder(input: Omit<Order, 'id' | 'createdAt' | 'status'>): P
   const order: Order = { id: randomUUID(), createdAt: new Date().toISOString(), status: 'new', ...input };
   const orders = readOrdersLocal(); orders.unshift(order); writeOrdersLocal(orders); return order;
 }
-async function listOrders(): Promise<Order[]> {
+async function listOrders(trashed = false): Promise<Order[]> {
   if (useNeon && sql) {
     try {
-      const rows = await sql`select * from orders order by created_at desc`;
+      const rows = trashed
+        ? await sql`select * from orders where deleted_at is not null order by deleted_at desc`
+        : await sql`select * from orders where deleted_at is null order by created_at desc`;
       return (rows as any[]).map(mapOrder);
     } catch (e) {
       console.error('Could not read orders from Neon:', e);
@@ -1029,11 +1034,14 @@ async function listOrders(): Promise<Order[]> {
     }
   }
   if (useSupabase && supabase) {
-    const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
+    const q = supabase.from('orders').select('*');
+    const { data, error } = trashed
+      ? await q.not('deleted_at', 'is', null).order('created_at', { ascending: false })
+      : await q.is('deleted_at', null).order('created_at', { ascending: false });
     if (error) throw error;
     return (data || []).map(mapOrder);
   }
-  return readOrdersLocal();
+  return readOrdersLocal().filter((o) => trashed ? !!o.deletedAt : !o.deletedAt);
 }
 async function updateOrderStatus(id: string, status: OrderStatus): Promise<Order | null> {
   if (useNeon && sql) {
@@ -1047,6 +1055,33 @@ async function updateOrderStatus(id: string, status: OrderStatus): Promise<Order
   }
   const orders = readOrdersLocal(); const order = orders.find((o) => o.id === id); if (!order) return null; order.status = status; writeOrdersLocal(orders); return order;
 }
+// Soft delete: keep the order in Trash so the admin can recover it.
+async function trashOrder(id: string): Promise<boolean> {
+  if (useNeon && sql) {
+    const rows = await sql`update orders set deleted_at=now() where id=${id} and deleted_at is null returning id`;
+    return (rows as any[]).length > 0;
+  }
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('orders').update({ deleted_at: new Date().toISOString() }).eq('id', id).is('deleted_at', null).select('id');
+    if (error) throw error;
+    return (data || []).length > 0;
+  }
+  const orders = readOrdersLocal(); const order = orders.find((o) => o.id === id && !o.deletedAt);
+  if (!order) return false; order.deletedAt = new Date().toISOString(); writeOrdersLocal(orders); return true;
+}
+async function restoreOrder(id: string): Promise<Order | null> {
+  if (useNeon && sql) {
+    const rows = await sql`update orders set deleted_at=null where id=${id} and deleted_at is not null returning *`;
+    return rows[0] ? mapOrder(rows[0]) : null;
+  }
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('orders').update({ deleted_at: null }).eq('id', id).not('deleted_at', 'is', null).select('*').maybeSingle();
+    if (error) throw error;
+    return data ? mapOrder(data) : null;
+  }
+  const orders = readOrdersLocal(); const order = orders.find((o) => o.id === id && !!o.deletedAt);
+  if (!order) return null; order.deletedAt = null; writeOrdersLocal(orders); return order;
+}
 async function deleteOrder(id: string): Promise<boolean> {
   if (useNeon && sql) {
     const rows = await sql`delete from orders where id=${id} returning id`;
@@ -1058,6 +1093,19 @@ async function deleteOrder(id: string): Promise<boolean> {
     return (data || []).length > 0;
   }
   const orders = readOrdersLocal(); const next = orders.filter((o) => o.id !== id); if (next.length === orders.length) return false; writeOrdersLocal(next); return true;
+}
+async function emptyOrderTrash(): Promise<number> {
+  if (useNeon && sql) {
+    const rows = await sql`delete from orders where deleted_at is not null returning id`;
+    return (rows as any[]).length;
+  }
+  if (useSupabase && supabase) {
+    const { data, error } = await supabase.from('orders').delete().not('deleted_at', 'is', null).select('id');
+    if (error) throw error;
+    return (data || []).length;
+  }
+  const orders = readOrdersLocal(); const next = orders.filter((o) => !o.deletedAt);
+  const removed = orders.length - next.length; if (removed) writeOrdersLocal(next); return removed;
 }
 
 async function getAuthUser(req: express.Request): Promise<User | null> {
@@ -1384,7 +1432,11 @@ app.post('/api/orders', orderLimit, async (req, res) => {
     const phone = formatOrderPhone(rawPhone);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ message: 'Please enter a valid email address.' });
     if (deliveryMethod.toLowerCase() === 'delivery' && !address) return res.status(400).json({ message: 'Please provide a delivery address.' });
-    const order = await createOrder({ customerName, phone, email, deliveryMethod, address, product, quantity, sizeLength, color, note, userId: authUser?.id || null });
+    // Admin sessions use the non-UUID id "admin"; user_id is a UUID FK in Postgres.
+    const userId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(authUser?.id || ''))
+      ? String(authUser?.id)
+      : null;
+    const order = await createOrder({ customerName, phone, email, deliveryMethod, address, product, quantity, sizeLength, color, note, userId });
     const whatsappNotification = await notifyOrderOnWhatsApp(order);
     const emailNotifications = await notifyOrderEmails(order);
     const pushNotification = await notifyAdminNewOrderPush(order).catch((e) => { console.error('Push notify failed:', e); return { skipped: true, configured: webPushConfigured }; });
@@ -1394,6 +1446,30 @@ app.post('/api/orders', orderLimit, async (req, res) => {
 app.get('/api/orders', async (req, res) => {
   try { if (!await requireAdmin(req, res)) return; const orders = await listOrders(); return res.json({ orders }); }
   catch (e) { console.error(e); return res.status(500).json({ message: 'Could not load orders.' }); }
+});
+app.get('/api/orders/trash', async (req, res) => {
+  try { if (!await requireAdmin(req, res)) return; const orders = await listOrders(true); return res.json({ orders }); }
+  catch (e) { console.error(e); return res.status(500).json({ message: 'Could not load trash.' }); }
+});
+app.post('/api/orders/trash/empty', async (req, res) => {
+  try { if (!await requireAdmin(req, res)) return; const deleted = await emptyOrderTrash(); return res.json({ ok: true, deleted }); }
+  catch (e) { console.error(e); return res.status(500).json({ message: 'Could not empty trash.' }); }
+});
+app.post('/api/orders/:id/restore', async (req, res) => {
+  try {
+    if (!await requireAdmin(req, res)) return;
+    const order = await restoreOrder(String(req.params['id'] || ''));
+    if (!order) return res.status(404).json({ message: 'Order not found in trash.' });
+    return res.json({ ok: true, order });
+  } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not restore order.' }); }
+});
+app.delete('/api/orders/trash/:id', async (req, res) => {
+  try {
+    if (!await requireAdmin(req, res)) return;
+    const ok = await deleteOrder(String(req.params['id'] || ''));
+    if (!ok) return res.status(404).json({ message: 'Order not found in trash.' });
+    return res.json({ ok: true });
+  } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not delete order permanently.' }); }
 });
 app.patch('/api/orders/:id', async (req, res) => {
   try {
@@ -1409,8 +1485,8 @@ app.patch('/api/orders/:id', async (req, res) => {
   } catch (e) { console.error(e); return res.status(500).json({ message: 'Could not update order.' }); }
 });
 app.delete('/api/orders/:id', async (req, res) => {
-  try { if (!await requireAdmin(req, res)) return; const ok = await deleteOrder(String(req.params['id'] || '')); if (!ok) return res.status(404).json({ message: 'Order not found.' }); return res.json({ ok: true }); }
-  catch (e) { console.error(e); return res.status(500).json({ message: 'Could not delete order.' }); }
+  try { if (!await requireAdmin(req, res)) return; const ok = await trashOrder(String(req.params['id'] || '')); if (!ok) return res.status(404).json({ message: 'Order not found.' }); return res.json({ ok: true, trashed: true }); }
+  catch (e) { console.error(e); return res.status(500).json({ message: 'Could not move order to trash.' }); }
 });
 
 if (browserDistFolder) {

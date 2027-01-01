@@ -559,3 +559,34 @@ button { font: inherit; }
   .detail-item-total { grid-column: 2; }
   .alerts-toggle { font-size: 11.5px; padding: 6px 8px; }
 }
+
+.trash-toggle .trash-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px;
+  background: var(--brand); color: #fff; font-size: 10.5px; font-weight: 800;
+}
+.trash-modal {
+  width: min(560px, 100%); margin: auto; padding: 0;
+  background: #fff; border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.2);
+  max-height: calc(100vh - 40px); overflow-y: auto;
+}
+.trash-modal .modal-head { padding: 18px 20px 14px; border-bottom: 1px solid #edf0f3; }
+.trash-modal .modal-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--brand-dark); margin-bottom: 4px; }
+.trash-list { max-height: 52vh; overflow-y: auto; padding: 8px 14px; }
+.trash-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 4px; border-bottom: 1px solid #f0f2f5;
+}
+.trash-item:last-child { border-bottom: none; }
+.trash-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.trash-info strong { font-size: 14px; color: var(--ink); }
+.trash-info span { font-size: 12px; color: #66707b; overflow-wrap: anywhere; }
+.trash-info small { font-size: 11px; color: #98a0aa; }
+.trash-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.trash-foot { display: flex; justify-content: space-between; gap: 8px; padding: 12px 20px; background: #fafbfc; border-top: 1px solid #edf0f3; }
+.trash-empty { padding: 28px 20px; margin: 0; text-align: center; color: #77818d; font-size: 13.5px; }
+@media (max-width: 520px) {
+  .trash-item { flex-direction: column; align-items: stretch; }
+  .trash-actions .btn { flex: 1; }
+}

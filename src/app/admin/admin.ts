@@ -29,6 +29,8 @@ interface Order {
   quantity: number;
   sizeLength?: string;
   color?: string;
+  deletedAt?: string | null;
+  deleted_at?: string | null;
 }
 
 interface OrderView extends Order {
@@ -76,6 +78,10 @@ export class Admin implements OnInit, OnDestroy {
   protected readonly searchQuery = signal('');
   protected readonly activeTab = signal<'orders' | 'products'>('orders');
   protected readonly newOrderNotice = signal('');
+  protected readonly actionNotice = signal('');
+  protected readonly trashedOrders = signal<Order[]>([]);
+  protected readonly trashOpen = signal(false);
+  protected readonly trashBusy = signal(false);
   protected readonly alertsEnabled = signal(false);
   protected readonly alertsUnsupported = signal(false);
   protected readonly alertsBusy = signal(false);
@@ -211,11 +217,14 @@ export class Admin implements OnInit, OnDestroy {
     this.auth.signout();
     this.orders.set([]);
     this.products.set([]);
+    this.trashedOrders.set([]);
+    this.trashOpen.set(false);
   }
 
   protected refresh(): void {
     this.loadOrders();
     this.loadProducts();
+    this.loadTrash();
   }
 
   protected loadOrders(silent = false): void {
@@ -662,13 +671,74 @@ export class Admin implements OnInit, OnDestroy {
   }
 
   protected deleteOrder(order: Order): void {
-    if (!confirm(`Delete order from ${order.customerName}?`)) return;
-    this.http.delete(`/api/orders/${order.id}`, { headers: this.auth.headers() }).subscribe({
+    if (!confirm(`Move order from ${order.customerName} to Trash? You can restore it later.`)) return;
+    this.http.delete<{ ok: boolean; trashed?: boolean }>(`/api/orders/${order.id}`, { headers: this.auth.headers() }).subscribe({
       next: () => {
         this.orders.set(this.orders().filter(o => o.id !== order.id));
         if (this.expandedOrderId() === order.id) this.expandedOrderId.set(null);
+        this.actionNotice.set('Order moved to Trash. You can recover it from Trash.');
+        this.loadTrash();
       },
-      error: (err) => { this.error.set(err?.error?.message || 'Could not delete order.'); },
+      error: (err) => { this.error.set(err?.error?.message || 'Could not move order to trash.'); },
+    });
+  }
+
+  protected loadTrash(): void {
+    this.http.get<{ orders: Order[] }>('/api/orders/trash', { headers: this.auth.headers() }).subscribe({
+      next: (res) => this.trashedOrders.set(res.orders || []),
+      error: () => {},
+    });
+  }
+
+  protected openTrash(): void {
+    this.trashOpen.set(true);
+    this.trashBusy.set(true);
+    this.http.get<{ orders: Order[] }>('/api/orders/trash', { headers: this.auth.headers() }).subscribe({
+      next: (res) => { this.trashedOrders.set(res.orders || []); this.trashBusy.set(false); },
+      error: () => { this.trashBusy.set(false); this.error.set('Could not load trash.'); },
+    });
+  }
+
+  protected closeTrash(): void {
+    this.trashOpen.set(false);
+  }
+
+  protected restoreTrashedOrder(order: Order): void {
+    this.trashBusy.set(true);
+    this.http.post<{ ok: boolean; order: Order }>(`/api/orders/${order.id}/restore`, {}, { headers: this.auth.headers() }).subscribe({
+      next: (res) => {
+        this.trashBusy.set(false);
+        this.trashedOrders.set(this.trashedOrders().filter(o => o.id !== order.id));
+        this.orders.set([res.order, ...this.orders().filter(o => o.id !== order.id)]);
+        this.actionNotice.set(`Order from ${res.order.customerName} restored.`);
+      },
+      error: (err) => { this.trashBusy.set(false); this.error.set(err?.error?.message || 'Could not restore order.'); },
+    });
+  }
+
+  protected deleteTrashedOrderPermanently(order: Order): void {
+    if (!confirm(`Permanently delete order from ${order.customerName}? This cannot be undone.`)) return;
+    this.trashBusy.set(true);
+    this.http.delete(`/api/orders/trash/${order.id}`, { headers: this.auth.headers() }).subscribe({
+      next: () => {
+        this.trashBusy.set(false);
+        this.trashedOrders.set(this.trashedOrders().filter(o => o.id !== order.id));
+        this.actionNotice.set('Order permanently deleted.');
+      },
+      error: (err) => { this.trashBusy.set(false); this.error.set(err?.error?.message || 'Could not delete order permanently.'); },
+    });
+  }
+
+  protected emptyTrash(): void {
+    if (!confirm('Permanently delete ALL orders in Trash? This cannot be undone.')) return;
+    this.trashBusy.set(true);
+    this.http.post<{ ok: boolean; deleted: number }>('/api/orders/trash/empty', {}, { headers: this.auth.headers() }).subscribe({
+      next: (res) => {
+        this.trashBusy.set(false);
+        this.trashedOrders.set([]);
+        this.actionNotice.set(`${res.deleted} order${res.deleted === 1 ? '' : 's'} permanently deleted.`);
+      },
+      error: (err) => { this.trashBusy.set(false); this.error.set(err?.error?.message || 'Could not empty trash.'); },
     });
   }
 
