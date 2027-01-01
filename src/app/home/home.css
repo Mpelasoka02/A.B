@@ -309,7 +309,7 @@ button{ font:inherit; }
 .co-foot{ padding:16px 22px 22px; display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
 .co-foot .btn-ghost{ min-height:52px; padding:12px 22px; }
 .co-foot .btn-brand{
-  flex:1 1 220px; min-height:54px; font-size:16px; font-weight:800; letter-spacing:.01em;
+  flex:1 1 auto; min-width:220px; min-height:54px; font-size:16px; font-weight:800; letter-spacing:.01em;
   border-radius:13px; box-shadow:0 6px 18px rgba(255,90,149,.3);
 }
 .co-foot .btn-brand:hover{ box-shadow:0 8px 22px rgba(226,60,120,.36); transform:translateY(-1px); }
@@ -378,7 +378,7 @@ button{ font:inherit; }
   .co-fields{ grid-template-columns:1fr; gap:0; }
   .inp, .sort-sel, .nav-search input{ font-size:16px; }
   .co-foot{ flex-direction:column-reverse; }
-  .co-foot .btn-ghost, .co-foot .btn-brand{ width:100%; }
+  .co-foot .btn-ghost, .co-foot .btn-brand{ width:100%; flex:none; min-width:0; }
 }
 @media (max-width: 420px){
   .shop-nav .inner{ gap:6px; padding:8px 10px; }
