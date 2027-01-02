@@ -134,6 +134,7 @@ export class Admin implements OnInit, OnDestroy {
 
   protected readonly selectedOrderIds = signal<Set<string>>(new Set());
   protected readonly bulkDeleting = signal(false);
+  protected readonly selectionMode = signal(false);
 
   private didAutoLoad = false;
   private knownOrderIds = new Set<string>();
@@ -527,8 +528,17 @@ export class Admin implements OnInit, OnDestroy {
     this.selectedOrderIds.set(next);
   }
 
+  protected enterSelectionMode(): void {
+    this.selectionMode.set(true);
+  }
+
   protected clearSelection(): void {
     this.selectedOrderIds.set(new Set());
+    this.selectionMode.set(false);
+  }
+
+  protected cancelSelectionMode(): void {
+    this.clearSelection();
   }
 
   protected deleteSelectedOrders(): void {
@@ -557,6 +567,8 @@ export class Admin implements OnInit, OnDestroy {
         this.error.set(`${okIds.size} moved to Trash, but ${failed} could not be moved. Please try again.`);
       } else {
         this.actionNotice.set(`${okIds.size} order${okIds.size === 1 ? '' : 's'} moved to Trash.`);
+        this.selectionMode.set(false);
+        this.selectedOrderIds.set(new Set());
       }
     };
     for (const id of ids) {
