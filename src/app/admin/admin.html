@@ -282,8 +282,8 @@
                             <span class="customer-name">{{ order.customerName }}</span>
                             <span class="customer-contact">{{ order.phone }}</span>
                           </div>
-                          <span class="order-row-date">{{ order.createdAt | date:'dd MMM, HH:mm' }}</span>
-                          <span class="order-row-total">{{ order.total ? formatMoney(order.total) : '-' }}</span>
+                          <span class="order-row-date">{{ order.createdAt | date:'dd MMM, HH:mm' }}<span class="order-row-total-inline"> · {{ order.total ? formatMoney(order.total) : '-' }}</span></span>
+                          <span class="order-row-total order-row-total-desktop">{{ order.total ? formatMoney(order.total) : '-' }}</span>
                           <div class="order-row-end">
                             <span class="pill pill-{{order.status}} order-row-status">{{ statusLabel(order.status) }}</span>
                             <a class="wa-icon-btn" [href]="waLink(order)" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()" aria-label="Contact customer on WhatsApp" title="Contact customer on WhatsApp">
