@@ -55,7 +55,7 @@
                   <span class="alerts-dot"></span>{{ alertsBusy() ? 'Updating…' : (alertsEnabled() ? 'Alerts On' : 'Alerts Off') }}
                 </button>
               }
-              <button class="btn btn-subtle btn-xs trash-toggle" [class.active-toggle]="selectionMode()" type="button" (click)="enterSelectionMode()" [attr.aria-pressed]="selectionMode()" title="Select orders to move to Trash">
+              <button class="btn btn-subtle btn-xs trash-toggle" type="button" (click)="openTrash()" title="View deleted orders">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2m-8 0 1 11h8l1-11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 Trash
               </button>
@@ -153,7 +153,12 @@
                       <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                       <input class="input search-input" type="search" [(ngModel)]="searchQuery" name="orderSearch" placeholder="Search orders..." />
                     </label>
-                    @if (selectionMode()) {
+                    @if (!selectionMode()) {
+                      <button type="button" class="btn btn-danger-soft btn-xs select-mode-btn" (click)="enterSelectionMode()" title="Select orders to delete">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2m-8 0 1 11h8l1-11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        Delete
+                      </button>
+                    } @else {
                       <button type="button" class="btn btn-subtle btn-xs select-mode-btn" [disabled]="bulkDeleting()" (click)="cancelSelectionMode()">Cancel</button>
                     }
                   </div>

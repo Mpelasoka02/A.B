@@ -529,10 +529,6 @@ export class Admin implements OnInit, OnDestroy {
   }
 
   protected enterSelectionMode(): void {
-    if (this.selectionMode()) {
-      this.openTrash();
-      return;
-    }
     this.activeTab.set('orders');
     this.selectedOrderIds.set(new Set());
     this.selectionMode.set(true);
