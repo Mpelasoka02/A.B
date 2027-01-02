@@ -55,7 +55,7 @@
                   <span class="alerts-dot"></span>{{ alertsBusy() ? 'Updating…' : (alertsEnabled() ? 'Alerts On' : 'Alerts Off') }}
                 </button>
               }
-              <button class="btn btn-subtle btn-xs trash-toggle" type="button" (click)="openTrash()" title="View deleted orders">
+              <button class="btn btn-subtle btn-xs trash-toggle" [class.active-toggle]="selectionMode()" type="button" (click)="selectionMode() ? openTrash() : enterSelectionMode()" [attr.aria-pressed]="selectionMode()" [attr.title]="selectionMode() ? 'View deleted orders' : 'Select orders to delete'">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2m-8 0 1 11h8l1-11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 Trash
               </button>
