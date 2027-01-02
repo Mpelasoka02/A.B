@@ -187,7 +187,6 @@
                         <input type="checkbox" [checked]="allFilteredSelected()" [indeterminate]="someFilteredSelected()" (change)="toggleSelectFiltered($event)" />
                         <span class="bulk-count">{{ selectedCount() }} selected</span>
                       </label>
-                      <span class="bulk-hint">Select orders to move to Trash.</span>
                     </div>
                     <div class="bulk-actions">
                       <button type="button" class="btn btn-subtle btn-xs" [disabled]="bulkDeleting()" (click)="openTrash()">View Trash</button>
