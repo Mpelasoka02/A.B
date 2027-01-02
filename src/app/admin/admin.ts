@@ -529,7 +529,14 @@ export class Admin implements OnInit, OnDestroy {
   }
 
   protected enterSelectionMode(): void {
+    if (this.selectionMode()) {
+      this.openTrash();
+      return;
+    }
+    this.activeTab.set('orders');
+    this.selectedOrderIds.set(new Set());
     this.selectionMode.set(true);
+    this.actionNotice.set('');
   }
 
   protected clearSelection(): void {
@@ -567,8 +574,7 @@ export class Admin implements OnInit, OnDestroy {
         this.error.set(`${okIds.size} moved to Trash, but ${failed} could not be moved. Please try again.`);
       } else {
         this.actionNotice.set(`${okIds.size} order${okIds.size === 1 ? '' : 's'} moved to Trash.`);
-        this.selectionMode.set(false);
-        this.selectedOrderIds.set(new Set());
+        this.cancelSelectionMode();
       }
     };
     for (const id of ids) {
