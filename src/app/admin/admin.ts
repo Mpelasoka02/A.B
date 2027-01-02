@@ -133,6 +133,7 @@ export class Admin implements OnInit, OnDestroy {
   };
 
   protected readonly selectedOrderIds = signal<Set<string>>(new Set());
+  protected readonly bulkDeleting = signal(false);
 
   private didAutoLoad = false;
   private knownOrderIds = new Set<string>();
@@ -481,6 +482,89 @@ export class Admin implements OnInit, OnDestroy {
       });
     }
     return list;
+  }
+
+  protected selectedCount(): number {
+    return this.selectedOrderIds().size;
+  }
+
+  protected isSelected(id: string): boolean {
+    return this.selectedOrderIds().has(id);
+  }
+
+  protected toggleSelect(id: string, event?: Event): void {
+    event?.stopPropagation();
+    const next = new Set(this.selectedOrderIds());
+    if (next.has(id)) next.delete(id); else next.add(id);
+    this.selectedOrderIds.set(next);
+  }
+
+  protected selectedInFilteredCount(): number {
+    const selected = this.selectedOrderIds();
+    return this.filteredOrders().reduce((n, o) => n + (selected.has(o.id) ? 1 : 0), 0);
+  }
+
+  protected allFilteredSelected(): boolean {
+    const filtered = this.filteredOrders();
+    return filtered.length > 0 && this.selectedInFilteredCount() === filtered.length;
+  }
+
+  protected someFilteredSelected(): boolean {
+    const n = this.selectedInFilteredCount();
+    return n > 0 && !this.allFilteredSelected();
+  }
+
+  protected toggleSelectFiltered(event?: Event): void {
+    event?.stopPropagation();
+    const filtered = this.filteredOrders();
+    if (filtered.length === 0) return;
+    const next = new Set(this.selectedOrderIds());
+    if (this.allFilteredSelected()) {
+      for (const o of filtered) next.delete(o.id);
+    } else {
+      for (const o of filtered) next.add(o.id);
+    }
+    this.selectedOrderIds.set(next);
+  }
+
+  protected clearSelection(): void {
+    this.selectedOrderIds.set(new Set());
+  }
+
+  protected deleteSelectedOrders(): void {
+    const ids = this.filteredOrders().filter(o => this.selectedOrderIds().has(o.id)).map(o => o.id);
+    if (ids.length === 0) return;
+    const count = ids.length;
+    if (!confirm(`Move ${count} selected order${count === 1 ? '' : 's'} to Trash? You can restore them later.`)) return;
+    this.bulkDeleting.set(true);
+    this.error.set('');
+    const okIds = new Set<string>();
+    let failed = 0;
+    let done = 0;
+    const finish = () => {
+      done++;
+      if (done < ids.length) return;
+      if (okIds.size > 0) {
+        this.orders.set(this.orders().filter(o => !okIds.has(o.id)));
+        if (this.expandedOrderId() && okIds.has(this.expandedOrderId()!)) this.expandedOrderId.set(null);
+        const nextSel = new Set(this.selectedOrderIds());
+        for (const id of okIds) nextSel.delete(id);
+        this.selectedOrderIds.set(nextSel);
+        this.loadTrash();
+      }
+      this.bulkDeleting.set(false);
+      if (failed > 0) {
+        this.error.set(`${okIds.size} moved to Trash, but ${failed} could not be moved. Please try again.`);
+      } else {
+        this.actionNotice.set(`${okIds.size} order${okIds.size === 1 ? '' : 's'} moved to Trash.`);
+      }
+    };
+    for (const id of ids) {
+      this.http.delete<{ ok: boolean }>(`/api/orders/${id}`, { headers: this.auth.headers() }).subscribe({
+        next: () => { okIds.add(id); finish(); },
+        error: () => { failed++; finish(); },
+      });
+    }
   }
 
   protected totalSales(): number {
@@ -1001,71 +1085,6 @@ export class Admin implements OnInit, OnDestroy {
     this.orderSaveSuccess.set('');
   }
 
-  protected isSelected(orderId: string): boolean {
-    return this.selectedOrderIds().has(orderId);
-  }
-
-  protected toggleSelected(orderId: string, checked: boolean): void {
-    const next = new Set(this.selectedOrderIds());
-    if (checked) next.add(orderId); else next.delete(orderId);
-    this.selectedOrderIds.set(next);
-  }
-
-  protected selectedCount(): number {
-    return this.selectedOrderIds().size;
-  }
-
-  protected clearSelection(): void {
-    this.selectedOrderIds.set(new Set());
-  }
-
-  protected allVisibleSelected(): boolean {
-    const visible = this.filteredOrders();
-    return visible.length > 0 && visible.every(o => this.selectedOrderIds().has(o.id));
-  }
-
-  protected toggleSelectAllVisible(checked: boolean): void {
-    const next = new Set(this.selectedOrderIds());
-    for (const o of this.filteredOrders()) {
-      if (checked) next.add(o.id); else next.delete(o.id);
-    }
-    this.selectedOrderIds.set(next);
-  }
-
-  protected deleteSelectedOrders(): void {
-    const ids = Array.from(this.selectedOrderIds());
-    if (ids.length === 0) return;
-    if (!confirm(`Delete ${ids.length} selected order(s)?`)) return;
-    let done = 0;
-    let failed = 0;
-    for (const id of ids) {
-      this.http.delete(`/api/orders/${id}`, { headers: this.auth.headers() }).subscribe({
-        next: () => {
-          done++;
-          this.orders.set(this.orders().filter(o => o.id !== id));
-          const next = new Set(this.selectedOrderIds()); next.delete(id); this.selectedOrderIds.set(next);
-          if (done + failed === ids.length && failed > 0) this.error.set(`Deleted ${done} order(s), but ${failed} failed.`);
-        },
-        error: () => {
-          failed++;
-          if (done + failed === ids.length) this.error.set(`Deleted ${done} order(s), but ${failed} failed.`);
-        },
-      });
-    }
-  }
-
-  protected bulkSetStatus(status: OrderStatus): void {
-    const ids = Array.from(this.selectedOrderIds());
-    if (ids.length === 0) return;
-    this.error.set('');
-    for (const id of ids) {
-      this.http.patch<{ order: Order }>(`/api/orders/${id}`, { status }, { headers: this.auth.headers() }).subscribe({
-        next: (res) => { this.orders.set(this.orders().map(o => o.id === id ? res.order : o)); },
-        error: (err) => { this.error.set(err?.error?.message || `Could not update order ${id.slice(0, 8)}.`); },
-      });
-    }
-    this.clearSelection();
-  }
 
   protected onOrderProductSelect(productId: string): void {
     this.orderForm.selectedProductId = productId;

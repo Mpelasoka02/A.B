@@ -155,13 +155,28 @@
                 </div>
 
                 <div class="order-table-head" aria-hidden="true">
-                  <span>#</span>
+                  <label class="select-col select-all" (click)="$event.stopPropagation()">
+                    <input type="checkbox" [checked]="allFilteredSelected()" [indeterminate]="someFilteredSelected()" (change)="toggleSelectFiltered($event)" aria-label="Select all visible orders" />
+                  </label>
                   <span>Customer</span>
                   <span>Date</span>
                   <span>Total</span>
                   <span>Status</span>
                   <span class="head-actions">Contact</span>
                 </div>
+
+                @if (selectedCount() > 0) {
+                  <div class="bulk-bar" role="status">
+                    <label class="bulk-select" (click)="$event.stopPropagation()">
+                      <input type="checkbox" [checked]="allFilteredSelected()" [indeterminate]="someFilteredSelected()" (change)="toggleSelectFiltered($event)" />
+                      <span>{{ selectedCount() }} selected</span>
+                    </label>
+                    <button type="button" class="btn btn-danger btn-xs" [disabled]="bulkDeleting()" (click)="deleteSelectedOrders()">
+                      {{ bulkDeleting() ? 'Moving to Trash…' : 'Move to Trash' }}
+                    </button>
+                    <button type="button" class="btn btn-subtle btn-xs" [disabled]="bulkDeleting()" (click)="clearSelection()">Clear</button>
+                  </div>
+                }
 
                 @if (showOrderForm()) {
                   <form class="panel" (ngSubmit)="createOrder()" novalidate>
@@ -231,9 +246,11 @@
                 } @else {
                   <div class="order-list">
                     @for (order of filteredOrders(); track order.id; let i = $index) {
-                      <article class="order-list-item" [class.expanded]="isExpanded(order.id)">
+                      <article class="order-list-item" [class.expanded]="isExpanded(order.id)" [class.is-selected]="isSelected(order.id)">
                         <div class="order-row-main order-row-simple order-row-clickable" role="button" tabindex="0" (click)="openOrderDetails(order.id)" (keydown.enter)="openOrderDetails(order.id)" (keydown.space)="openOrderDetails(order.id); $event.preventDefault()">
-                          <span class="order-row-num">{{ i + 1 }}</span>
+                          <label class="select-col" (click)="$event.stopPropagation()">
+                            <input type="checkbox" [checked]="isSelected(order.id)" (change)="toggleSelect(order.id, $event)" [attr.aria-label]="'Select order from ' + order.customerName" />
+                          </label>
                           <div class="order-row-customer">
                             <span class="customer-name">{{ order.customerName }}</span>
                             <span class="customer-contact">{{ order.phone }}</span>
