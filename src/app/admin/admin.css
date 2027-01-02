@@ -574,8 +574,9 @@ button { font: inherit; }
   .select-col { width: 28px; min-height: 28px; justify-content: flex-start; }
   .select-col input[type="checkbox"], .select-all input[type="checkbox"] { width: 17px; height: 17px; }
   .order-row-num { width: 24px; height: 24px; font-size: 10.5px; display: inline-flex; align-items: center; justify-content: center; }
-  .order-toolbar-end { width: 100%; margin-left: 0; justify-content: space-between; }
-  .order-toolbar-end .search-wrap { flex: 1 1 auto; width: auto; }
+  .order-toolbar-end { width: 100%; margin-left: 0; justify-content: flex-start; gap: 8px; flex-wrap: nowrap; }
+  .order-toolbar-end .search-wrap { flex: 1 1 0; width: auto; min-width: 0; }
+  .select-mode-btn { flex: 0 0 auto; }
   .bulk-bar { padding: 10px 12px; }
   .bulk-actions { margin-left: 0; width: 100%; }
   .bulk-actions .btn { flex: 1; }
